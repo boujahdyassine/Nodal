@@ -316,3 +316,95 @@ export function distributeNodes(map: MindMap, ids: NodeId[], mode: DistributeMod
   }
   return out;
 }
+
+export interface SmartGuide {
+  axis: 'x' | 'y';
+  position: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Gentle Illustrator-style alignment snap against nearby node centers and edges.
+ * Uses a low threshold so nodes align smoothly when close and break free effortlessly.
+ */
+export function computeSmartGuides(
+  dragRect: Rect,
+  others: Rect[],
+  threshold = 6,
+): { snappedPos: Point; guides: SmartGuide[] } {
+  let bestDx = threshold + 0.001;
+  let bestSnapX: number | null = null;
+  let bestXGuide: SmartGuide | null = null;
+
+  let bestDy = threshold + 0.001;
+  let bestSnapY: number | null = null;
+  let bestYGuide: SmartGuide | null = null;
+
+  const dragXs = [
+    { val: dragRect.x, offset: 0, priority: 1 },
+    { val: dragRect.x + dragRect.width / 2, offset: dragRect.width / 2, priority: 0 },
+    { val: dragRect.x + dragRect.width, offset: dragRect.width, priority: 1 },
+  ];
+  const dragYs = [
+    { val: dragRect.y, offset: 0, priority: 1 },
+    { val: dragRect.y + dragRect.height / 2, offset: dragRect.height / 2, priority: 0 },
+    { val: dragRect.y + dragRect.height, offset: dragRect.height, priority: 1 },
+  ];
+
+  for (const o of others) {
+    const otherXs = [
+      { val: o.x, priority: 1 },
+      { val: o.x + o.width / 2, priority: 0 },
+      { val: o.x + o.width, priority: 1 },
+    ];
+    for (const d of dragXs) {
+      for (const t of otherXs) {
+        const diff = Math.abs(d.val - t.val);
+        if (diff <= threshold && (diff < bestDx - 0.1 || (Math.abs(diff - bestDx) <= 0.1 && d.priority === 0 && t.priority === 0))) {
+          bestDx = diff;
+          bestSnapX = t.val - d.offset;
+          bestXGuide = {
+            axis: 'x',
+            position: t.val,
+            from: Math.min(dragRect.y, o.y) - 24,
+            to: Math.max(dragRect.y + dragRect.height, o.y + o.height) + 24,
+          };
+        }
+      }
+    }
+
+    const otherYs = [
+      { val: o.y, priority: 1 },
+      { val: o.y + o.height / 2, priority: 0 },
+      { val: o.y + o.height, priority: 1 },
+    ];
+    for (const d of dragYs) {
+      for (const t of otherYs) {
+        const diff = Math.abs(d.val - t.val);
+        if (diff <= threshold && (diff < bestDy - 0.1 || (Math.abs(diff - bestDy) <= 0.1 && d.priority === 0 && t.priority === 0))) {
+          bestDy = diff;
+          bestSnapY = t.val - d.offset;
+          bestYGuide = {
+            axis: 'y',
+            position: t.val,
+            from: Math.min(dragRect.x, o.x) - 24,
+            to: Math.max(dragRect.x + dragRect.width, o.x + o.width) + 24,
+          };
+        }
+      }
+    }
+  }
+
+  const guides: SmartGuide[] = [];
+  if (bestXGuide) guides.push(bestXGuide);
+  if (bestYGuide) guides.push(bestYGuide);
+
+  return {
+    snappedPos: {
+      x: Math.round(bestSnapX ?? dragRect.x),
+      y: Math.round(bestSnapY ?? dragRect.y),
+    },
+    guides,
+  };
+}

@@ -3,6 +3,7 @@ import {
   type ClipboardData,
   type EdgeId,
   type EdgeKind,
+  type HandleSide,
   type MindEdge,
   type MindMap,
   type MindNode,
@@ -63,11 +64,13 @@ export function estimateNodeSize(
     height += body ? lines * 18 + 8 : 22;
   } else if (kind === 'checklist') {
     const items = content.checklist ?? [];
-    width = Math.max(width, 200);
-    height += Math.max(1, items.length) * 22 + 8;
+    const maxItemLen = items.reduce((m, it) => Math.max(m, it.text.trim().length), 0);
+    width = Math.max(width, Math.min(300, Math.max(216, Math.round(maxItemLen * 6.8 + paddingX * 2 + 44))));
+    height += Math.max(1, items.length) * 24 + 28;
   } else if (kind === 'link') {
-    width = Math.max(width, 196);
-    height += 20;
+    const urlDisplayLen = (content.url ?? '').replace(/^https?:\/\//, '').trim().length;
+    width = Math.max(width, Math.min(300, Math.max(196, Math.round(urlDisplayLen * 6.8 + paddingX * 2 + 44))));
+    height += 24;
   } else if (kind === 'image') {
     width = Math.max(width, 216);
     height += 116;
@@ -163,6 +166,7 @@ export function addEdge(
   to: NodeId,
   kind: EdgeKind,
   label?: string,
+  sides?: { fromSide?: HandleSide; toSide?: HandleSide },
 ): GraphResult<MindEdge> {
   const check = canAddEdge(map, from, to, kind);
   if (!check.ok) return check;
@@ -175,6 +179,8 @@ export function addEdge(
     kind,
     order: nextOrder,
     label,
+    ...(sides?.fromSide ? { fromSide: sides.fromSide } : {}),
+    ...(sides?.toSide ? { toSide: sides.toSide } : {}),
   };
   map.edges[edge.id] = edge;
   map.metadata.updatedAt = new Date().toISOString();
@@ -215,6 +221,283 @@ export function addNode(
   map.nodes[node.id] = node;
   map.metadata.updatedAt = new Date().toISOString();
   return node;
+}
+
+export const JUNCTION_SIZE = 18;
+
+function oppositeSide(side: HandleSide): HandleSide {
+  switch (side) {
+    case 'left':
+      return 'right';
+    case 'right':
+      return 'left';
+    case 'top':
+      return 'bottom';
+    case 'bottom':
+      return 'top';
+  }
+}
+
+function getFacingSide(fromCenter: Point, toCenter: Point): HandleSide {
+  const dx = toCenter.x - fromCenter.x;
+  const dy = toCenter.y - fromCenter.y;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0 ? 'right' : 'left';
+  }
+  return dy >= 0 ? 'bottom' : 'top';
+}
+
+export function createJunctionNode(map: MindMap, center: Point): MindNode {
+  const node: MindNode = {
+    id: allocNodeId(map),
+    kind: 'text',
+    content: { title: '' },
+    position: {
+      x: Math.round(center.x - JUNCTION_SIZE / 2),
+      y: Math.round(center.y - JUNCTION_SIZE / 2),
+    },
+    size: { width: JUNCTION_SIZE, height: JUNCTION_SIZE },
+    style: { shape: 'pill' },
+    collapsed: false,
+    junction: true,
+  };
+  map.nodes[node.id] = node;
+  map.view.layoutMode = 'manual';
+  map.metadata.updatedAt = new Date().toISOString();
+  return node;
+}
+
+function connectEdgeFlexible(
+  map: MindMap,
+  from: NodeId,
+  to: NodeId,
+  preferHierarchy: boolean,
+  sides?: { fromSide?: HandleSide; toSide?: HandleSide },
+) {
+  const firstKind: EdgeKind = preferHierarchy ? 'Hierarchy' : 'CrossLink';
+  const res = addEdge(map, from, to, firstKind, undefined, sides);
+  if (res.ok) return res;
+  if (firstKind === 'Hierarchy') {
+    return addEdge(map, from, to, 'CrossLink', undefined, sides);
+  }
+  return res;
+}
+
+/**
+ * Splits an existing edge (e.g. Ali ↔ Fati) with a draggable circular junction dot
+ * at its midpoint and pulls a single united link out to either an existing target node
+ * or a newly created child node.
+ */
+export function branchFromEdge(
+  map: MindMap,
+  edgeId: EdgeId,
+  options?: { targetNodeId?: NodeId; midPoint?: Point },
+): { junctionId: NodeId; targetId: NodeId; createdNewNode: boolean } | null {
+  const edge = map.edges[edgeId];
+  if (!edge) return null;
+  const from = map.nodes[edge.from];
+  const to = map.nodes[edge.to];
+  if (!from || !to) return null;
+
+  const fc: Point = { x: from.position.x + from.size.width / 2, y: from.position.y + from.size.height / 2 };
+  const tc: Point = { x: to.position.x + to.size.width / 2, y: to.position.y + to.size.height / 2 };
+  const horizontal = Math.abs(tc.x - fc.x) >= Math.abs(tc.y - fc.y);
+
+  const mid: Point = options?.midPoint ?? { x: (fc.x + tc.x) / 2, y: (fc.y + tc.y) / 2 };
+  const fromSide: HandleSide = edge.fromSide ?? getFacingSide(fc, tc);
+  const toSide: HandleSide = edge.toSide ?? getFacingSide(tc, fc);
+  const edgeStyle = edge.style ? { ...edge.style } : undefined;
+
+  delete map.edges[edgeId];
+
+  const junction = createJunctionNode(map, mid);
+
+  // Connect both endpoints directly into the junction so the original line stays visually seamless
+  const e1 = connectEdgeFlexible(map, from.id, junction.id, true, {
+    fromSide,
+    toSide: oppositeSide(fromSide),
+  });
+  if (e1.ok && edgeStyle) e1.value.style = edgeStyle;
+
+  const e2 = connectEdgeFlexible(map, to.id, junction.id, false, {
+    fromSide: toSide,
+    toSide: oppositeSide(toSide),
+  });
+  if (e2.ok && edgeStyle) e2.value.style = edgeStyle;
+
+  if (options?.targetNodeId && map.nodes[options.targetNodeId] && options.targetNodeId !== junction.id) {
+    const target = map.nodes[options.targetNodeId];
+    const targetCenter: Point = {
+      x: target.position.x + target.size.width / 2,
+      y: target.position.y + target.size.height / 2,
+    };
+    const outSide = getFacingSide(mid, targetCenter);
+    connectEdgeFlexible(map, junction.id, target.id, true, {
+      fromSide: outSide,
+      toSide: oppositeSide(outSide),
+    });
+    return { junctionId: junction.id, targetId: target.id, createdNewNode: false };
+  }
+
+  const outSide: HandleSide = horizontal ? 'bottom' : 'right';
+  const child = addNode(map, { title: '', kind: 'text', position: { x: 0, y: 0 } });
+  child.position = horizontal
+    ? { x: Math.round(mid.x - child.size.width / 2), y: Math.round(mid.y + 84) }
+    : { x: Math.round(mid.x + 88), y: Math.round(mid.y - child.size.height / 2) };
+  connectEdgeFlexible(map, junction.id, child.id, true, {
+    fromSide: outSide,
+    toSide: oppositeSide(outSide),
+  });
+
+  return { junctionId: junction.id, targetId: child.id, createdNewNode: true };
+}
+
+/**
+ * Splits an existing edge (e.g. ali → ayoube) at hitPoint with a draggable circular
+ * junction dot and connects sourceNodeId (e.g. fatim) directly into that junction
+ * so both nodes feed through one united link.
+ */
+export function joinEdgeWithNode(
+  map: MindMap,
+  edgeId: EdgeId,
+  sourceNodeId: NodeId,
+  options?: { hitPoint?: Point; fromSide?: HandleSide },
+): { junctionId: NodeId; targetId: NodeId } | null {
+  const edge = map.edges[edgeId];
+  if (!edge) return null;
+  if (edge.from === sourceNodeId || edge.to === sourceNodeId) return null;
+
+  const from = map.nodes[edge.from];
+  const to = map.nodes[edge.to];
+  const source = map.nodes[sourceNodeId];
+  if (!from || !to || !source) return null;
+
+  const fc: Point = { x: from.position.x + from.size.width / 2, y: from.position.y + from.size.height / 2 };
+  const tc: Point = { x: to.position.x + to.size.width / 2, y: to.position.y + to.size.height / 2 };
+  const sc: Point = { x: source.position.x + source.size.width / 2, y: source.position.y + source.size.height / 2 };
+
+  const mid: Point = options?.hitPoint ?? { x: (fc.x + tc.x) / 2, y: (fc.y + tc.y) / 2 };
+  const edgeFromSide: HandleSide = edge.fromSide ?? getFacingSide(fc, tc);
+  const edgeToSide: HandleSide = edge.toSide ?? getFacingSide(tc, fc);
+  const edgeStyle = edge.style ? { ...edge.style } : undefined;
+  const edgeLabel = edge.label;
+
+  delete map.edges[edgeId];
+
+  const junction = createJunctionNode(map, mid);
+
+  // Preserve the original parent → child flow cleanly through the junction dot
+  const e1 = connectEdgeFlexible(map, from.id, junction.id, true, {
+    fromSide: edgeFromSide,
+    toSide: oppositeSide(edgeFromSide),
+  });
+  if (e1.ok && edgeStyle) e1.value.style = edgeStyle;
+
+  const e2 = connectEdgeFlexible(map, junction.id, to.id, true, {
+    fromSide: oppositeSide(edgeToSide),
+    toSide: edgeToSide,
+  });
+  if (e2.ok) {
+    if (edgeStyle) e2.value.style = edgeStyle;
+    if (edgeLabel) e2.value.label = edgeLabel;
+  }
+
+  // Connect the dragged source node (e.g. fatim) right into the middle junction dot
+  const srcSide: HandleSide = options?.fromSide ?? getFacingSide(sc, mid);
+  const junctionAcceptSide = getFacingSide(mid, sc);
+  connectEdgeFlexible(map, source.id, junction.id, false, {
+    fromSide: srcSide,
+    toSide: junctionAcceptSide,
+  });
+
+  // Preserve user-placed coordinates and the new junction dot position
+  map.view.layoutMode = 'manual';
+
+  return { junctionId: junction.id, targetId: to.id };
+}
+
+/**
+ * Unites 2 or more nodes into one circular junction dot and pulls a single united
+ * link out to either an existing target node or a newly created child node.
+ */
+export function uniteNodes(
+  map: MindMap,
+  nodeIds: NodeId[],
+  options?: { targetNodeId?: NodeId },
+): { junctionId: NodeId; targetId: NodeId; createdNewNode: boolean } | null {
+  const nodes = Array.from(new Set(nodeIds))
+    .map((id) => map.nodes[id])
+    .filter((n): n is MindNode => Boolean(n && !n.junction));
+  if (nodes.length < 2) return null;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let sumX = 0;
+  let sumY = 0;
+  for (const n of nodes) {
+    const cx = n.position.x + n.size.width / 2;
+    const cy = n.position.y + n.size.height / 2;
+    sumX += cx;
+    sumY += cy;
+    minX = Math.min(minX, n.position.x);
+    maxX = Math.max(maxX, n.position.x + n.size.width);
+    minY = Math.min(minY, n.position.y);
+    maxY = Math.max(maxY, n.position.y + n.size.height);
+  }
+  const avgX = sumX / nodes.length;
+  const avgY = sumY / nodes.length;
+  const spreadX = maxX - minX;
+  const spreadY = maxY - minY;
+  const horizontal = spreadX >= spreadY;
+
+  // Put the junction cleanly below/beside the group if nodes are stacked/tight, else right between them
+  const overlapsAny = nodes.some(
+    (n) =>
+      avgX >= n.position.x - 16 &&
+      avgX <= n.position.x + n.size.width + 16 &&
+      avgY >= n.position.y - 16 &&
+      avgY <= n.position.y + n.size.height + 16,
+  );
+  const mid: Point = overlapsAny
+    ? horizontal
+      ? { x: Math.round(avgX), y: Math.round(maxY + 42) }
+      : { x: Math.round(maxX + 42), y: Math.round(avgY) }
+    : { x: Math.round(avgX), y: Math.round(avgY) };
+
+  const junction = createJunctionNode(map, mid);
+  nodes.forEach((n, idx) => {
+    const nc: Point = { x: n.position.x + n.size.width / 2, y: n.position.y + n.size.height / 2 };
+    const fromSide = getFacingSide(nc, mid);
+    connectEdgeFlexible(map, n.id, junction.id, idx === 0, {
+      fromSide,
+      toSide: oppositeSide(fromSide),
+    });
+  });
+
+  if (options?.targetNodeId && map.nodes[options.targetNodeId] && options.targetNodeId !== junction.id) {
+    const target = map.nodes[options.targetNodeId];
+    const tc: Point = { x: target.position.x + target.size.width / 2, y: target.position.y + target.size.height / 2 };
+    const outSide = getFacingSide(mid, tc);
+    connectEdgeFlexible(map, junction.id, target.id, true, {
+      fromSide: outSide,
+      toSide: oppositeSide(outSide),
+    });
+    return { junctionId: junction.id, targetId: target.id, createdNewNode: false };
+  }
+
+  const outSide: HandleSide = horizontal ? 'bottom' : 'right';
+  const child = addNode(map, { title: '', kind: 'text', position: { x: 0, y: 0 } });
+  child.position = horizontal
+    ? { x: Math.round(mid.x - child.size.width / 2), y: Math.round(Math.max(mid.y + 84, maxY + 86)) }
+    : { x: Math.round(Math.max(mid.x + 88, maxX + 86)), y: Math.round(mid.y - child.size.height / 2) };
+  connectEdgeFlexible(map, junction.id, child.id, true, {
+    fromSide: outSide,
+    toSide: oppositeSide(outSide),
+  });
+
+  return { junctionId: junction.id, targetId: child.id, createdNewNode: true };
 }
 
 export function getDepthMap(map: MindMap): Record<NodeId, number> {

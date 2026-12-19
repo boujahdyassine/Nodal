@@ -1,12 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Image as ImageIcon, Plus } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  ExternalLink,
+  GitMerge,
+  Image as ImageIcon,
+  Link2,
+  Pencil,
+  Plus,
+  Scissors,
+  Upload,
+  X,
+} from 'lucide-react';
+import { readImageFileAsDataUrl } from './readImageFile';
 import { countHiddenDescendants, getChildrenIds, getDepthMap, getHiddenNodeIds } from '../../core/graph';
-import { buildConnectorPath } from '../../core/io';
+import {
+  buildConnectorPath,
+  getClosestPointOnConnector,
+  getConnectorMidpoint,
+  getNearestEdgeSide,
+  getNearestSide,
+  getPortPoint,
+} from '../../core/io';
+import { computeSmartGuides, type SmartGuide } from '../../core/layout';
 import { getDepthColors, hexWithAlpha, isLightHex } from '../../core/theme';
 import type {
   Camera,
   EdgeId,
   EdgeKind,
+  HandleSide,
   MindEdge,
   MindMap,
   MindNode,
@@ -32,22 +54,44 @@ interface MindMapCanvasProps {
   onMoveNodes: (deltas: Record<NodeId, Point>) => void;
   onResizeNode: (nodeId: NodeId, width: number, height: number) => void;
   onToggleCollapse: (nodeId: NodeId) => void;
-  onCreateFreeNode: (worldPos: Point) => void;
-  onAddChild: (parentId: NodeId) => void;
-  onCreateEdge: (from: NodeId, to: NodeId, kind: EdgeKind) => void;
+  onCreateFreeNode: (worldPos: Point, kindOverride?: MindNode['kind']) => void;
+  onAddChild: (parentId: NodeId, side?: HandleSide) => void;
+  onCreateEdge: (
+    from: NodeId,
+    to: NodeId,
+    kind: EdgeKind,
+    sides?: { fromSide?: HandleSide; toSide?: HandleSide },
+  ) => void;
+  onDeleteEdge: (edgeId: EdgeId) => void;
+  onBranchEdge: (edgeId: EdgeId, targetNodeId?: NodeId, midPoint?: Point) => void;
+  onJoinEdge: (edgeId: EdgeId, sourceNodeId: NodeId, hitPoint: Point, fromSide?: HandleSide) => void;
+  onUniteNodes: (nodeIds: NodeId[]) => void;
   onToggleChecklistItem: (nodeId: NodeId, itemId: string) => void;
+  onAddChecklistItem: (nodeId: NodeId, afterItemId?: string) => string;
+  onUpdateChecklistItem: (nodeId: NodeId, itemId: string, text: string, recordUndo?: boolean) => void;
+  onDeleteChecklistItem: (nodeId: NodeId, itemId: string) => void;
+  onUpdateNodeContent: (
+    nodeId: NodeId,
+    patch: Partial<{ title: string; body: string; url: string; imageUrl: string }>,
+  ) => void;
   onCanvasContextMenu?: () => void;
 }
 
 interface LinkDragState {
   fromId: NodeId;
+  fromSide?: HandleSide;
   pointerWorld: Point;
   startClient: Point;
   originAnchor?: Point;
   fromPlus?: boolean;
+  branchFromEdgeId?: EdgeId;
+  branchMidPoint?: Point;
   moved: boolean;
   shiftKey: boolean;
   hoverTargetId: NodeId | null;
+  hoverTargetSide: HandleSide | null;
+  hoverEdgeId: EdgeId | null;
+  hoverEdgePoint: Point | null;
 }
 
 interface BoxSelectState {
@@ -76,16 +120,41 @@ export function MindMapCanvas({
   onCreateFreeNode,
   onAddChild,
   onCreateEdge,
+  onDeleteEdge,
+  onBranchEdge,
+  onJoinEdge,
+  onUniteNodes,
   onToggleChecklistItem,
+  onAddChecklistItem,
+  onUpdateChecklistItem,
+  onDeleteChecklistItem,
+  onUpdateNodeContent,
 }: MindMapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<NodeId | null>(null);
+  const [hoveredPort, setHoveredPort] = useState<{ nodeId: NodeId; side: HandleSide } | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<EdgeId | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [editValue, setEditValue] = useState('');
+  const [editingItem, setEditingItem] = useState<{ nodeId: NodeId; itemId: string } | null>(null);
+  const [editingItemValue, setEditingItemValue] = useState('');
+  const itemInputRef = useRef<HTMLInputElement>(null);
+  const skipItemBlurRef = useRef<boolean>(false);
+  const pendingItemSelectRef = useRef<boolean>(false);
+  const [editingLinkNodeId, setEditingLinkNodeId] = useState<NodeId | null>(null);
+  const [editingLinkValue, setEditingLinkValue] = useState('');
+  const linkInputRef = useRef<HTMLInputElement>(null);
+  const skipLinkBlurRef = useRef<boolean>(false);
+  const [editingImageNodeId, setEditingImageNodeId] = useState<NodeId | null>(null);
+  const [editingImageValue, setEditingImageValue] = useState('');
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const imageFileInputRef = useRef<HTMLInputElement>(null);
+  const imageUploadTargetRef = useRef<NodeId | null>(null);
+  const skipImageBlurRef = useRef<boolean>(false);
   const [linkDrag, setLinkDrag] = useState<LinkDragState | null>(null);
   const [boxSelect, setBoxSelect] = useState<BoxSelectState | null>(null);
+  const [smartGuides, setSmartGuides] = useState<SmartGuide[]>([]);
 
   // Smooth spring-interpolated display positions so layout transitions glide smoothly
   const [displayPos, setDisplayPos] = useState<Record<NodeId, Point>>(() => {
@@ -109,6 +178,11 @@ export function MindMapCanvas({
     startH: number;
   } | null>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
+  const editStartedAtRef = useRef<number>(0);
+  const prevEditingIdRef = useRef<NodeId | null>(null);
+  const pendingSelectRef = useRef<boolean>(false);
+  const mapNodesRef = useRef(map.nodes);
+  mapNodesRef.current = map.nodes;
 
   const camera = map.camera;
   const theme = map.view.theme;
@@ -182,16 +256,139 @@ export function MindMapCanvas({
     };
   }, [map.nodes, map.view.reduceMotion]);
 
-  // Focus inline edit input when entering edit mode
+  // Focus inline edit input only when entering edit mode for a node (never reset while typing)
   useEffect(() => {
-    if (editingNodeId && map.nodes[editingNodeId]) {
-      setEditValue(map.nodes[editingNodeId].content.title);
-      requestAnimationFrame(() => {
-        editInputRef.current?.focus();
-        editInputRef.current?.select();
-      });
+    if (editingNodeId && editingNodeId !== prevEditingIdRef.current) {
+      const targetNode = mapNodesRef.current[editingNodeId];
+      if (targetNode) {
+        prevEditingIdRef.current = editingNodeId;
+        editStartedAtRef.current = Date.now();
+        pendingSelectRef.current = true;
+        setEditValue(targetNode.content.title);
+        const focusInput = () => {
+          const el = editInputRef.current;
+          if (!el) return;
+          el.focus({ preventScroll: true });
+          if (pendingSelectRef.current && el.value === targetNode.content.title) {
+            el.select();
+            pendingSelectRef.current = false;
+          }
+        };
+        focusInput();
+        const raf = requestAnimationFrame(focusInput);
+        return () => cancelAnimationFrame(raf);
+      }
+    } else if (!editingNodeId) {
+      prevEditingIdRef.current = null;
+      pendingSelectRef.current = false;
     }
-  }, [editingNodeId, map.nodes]);
+  }, [editingNodeId]);
+
+  // Focus & select inline checklist item input cleanly when opened
+  useEffect(() => {
+    if (!editingItem) return;
+    const el = itemInputRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (pendingItemSelectRef.current) {
+      pendingItemSelectRef.current = false;
+      el.select();
+    }
+  }, [editingItem]);
+
+  useEffect(() => {
+    if (!editingLinkNodeId) return;
+    const el = linkInputRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.select();
+  }, [editingLinkNodeId]);
+
+  useEffect(() => {
+    if (!editingImageNodeId) return;
+    const el = imageInputRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.select();
+  }, [editingImageNodeId]);
+
+  const startEditChecklistItem = (nodeId: NodeId, itemId: string, initialText: string) => {
+    onCancelEdit();
+    setEditingLinkNodeId(null);
+    setEditingImageNodeId(null);
+    onSelectEdge(null);
+    onSelectNodes([nodeId], false);
+    skipItemBlurRef.current = false;
+    pendingItemSelectRef.current = initialText === 'First item';
+    setEditingItemValue(initialText);
+    setEditingItem({ nodeId, itemId });
+  };
+
+  const commitChecklistItem = (
+    nodeId: NodeId,
+    itemId: string,
+    text: string,
+    options?: { addNext?: boolean; deleteIfEmpty?: boolean },
+  ) => {
+    const trimmed = text.trim();
+    const node = mapNodesRef.current[nodeId];
+    const totalItems = node?.content.checklist?.length ?? 0;
+
+    if (!trimmed && options?.deleteIfEmpty && totalItems > 1) {
+      onDeleteChecklistItem(nodeId, itemId);
+      setEditingItem(null);
+      return;
+    }
+
+    onUpdateChecklistItem(nodeId, itemId, trimmed, true);
+
+    if (options?.addNext) {
+      if (!trimmed && totalItems > 1) {
+        onDeleteChecklistItem(nodeId, itemId);
+        setEditingItem(null);
+        return;
+      }
+      const nextId = onAddChecklistItem(nodeId, itemId);
+      pendingItemSelectRef.current = false;
+      skipItemBlurRef.current = false;
+      setEditingItemValue('');
+      setEditingItem({ nodeId, itemId: nextId });
+      return;
+    }
+
+    setEditingItem(null);
+  };
+
+  const openImageFilePicker = (nodeId: NodeId) => {
+    imageUploadTargetRef.current = nodeId;
+    if (imageFileInputRef.current) {
+      imageFileInputRef.current.value = '';
+      imageFileInputRef.current.click();
+    }
+  };
+
+  const handleImageFileSelected = async (file: File | undefined, nodeId: NodeId | null) => {
+    if (!file || !nodeId) return;
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file);
+      onUpdateNodeContent(nodeId, { imageUrl: dataUrl });
+      setEditingImageNodeId(null);
+    } catch {
+      // Silently ignore invalid files
+    }
+  };
+
+  // Once React flushes the initial editValue to the input DOM, select all text once
+  useEffect(() => {
+    if (editingNodeId && pendingSelectRef.current && editInputRef.current) {
+      const targetNode = mapNodesRef.current[editingNodeId];
+      if (targetNode && editInputRef.current.value === targetNode.content.title) {
+        editInputRef.current.focus({ preventScroll: true });
+        editInputRef.current.select();
+        pendingSelectRef.current = false;
+      }
+    }
+  }, [editingNodeId, editValue]);
 
   // Track Spacebar for temporary pan tool
   useEffect(() => {
@@ -262,8 +459,16 @@ export function MindMapCanvas({
     if (e.button !== 0) return;
 
     if (toolMode === 'add') {
+      e.preventDefault();
       const world = screenToWorld(e.clientX, e.clientY);
       onCreateFreeNode({ x: Math.round(world.x - 74), y: Math.round(world.y - 22) });
+      return;
+    }
+
+    if (toolMode === 'text') {
+      e.preventDefault();
+      const world = screenToWorld(e.clientX, e.clientY);
+      onCreateFreeNode({ x: Math.round(world.x - 74), y: Math.round(world.y - 22) }, 'text');
       return;
     }
 
@@ -284,9 +489,10 @@ export function MindMapCanvas({
 
   const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.canvasBg) return;
-    if (editingNodeId) return;
+    if (editingNodeId || toolMode !== 'select') return;
+    e.preventDefault();
     const world = screenToWorld(e.clientX, e.clientY);
-    onCreateFreeNode({ x: Math.round(world.x - 74), y: Math.round(world.y - 22) });
+    onCreateFreeNode({ x: Math.round(world.x - 74), y: Math.round(world.y - 22) }, 'text');
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -314,24 +520,65 @@ export function MindMapCanvas({
       const world = screenToWorld(e.clientX, e.clientY);
       const dist = Math.hypot(e.clientX - linkDrag.startClient.x, e.clientY - linkDrag.startClient.y);
       const moved = linkDrag.moved || dist >= 6;
-      const hoverTarget = moved
+      const branchEdge = linkDrag.branchFromEdgeId ? map.edges[linkDrag.branchFromEdgeId] : undefined;
+      const hoverTargetNode = moved
         ? Object.values(map.nodes).find((n) => {
             if (hiddenIds.has(n.id) || n.id === linkDrag.fromId) return false;
+            if (branchEdge && (n.id === branchEdge.from || n.id === branchEdge.to)) return false;
             const p = displayPos[n.id] ?? n.position;
             return (
-              world.x >= p.x - 14 &&
-              world.x <= p.x + n.size.width + 14 &&
-              world.y >= p.y - 14 &&
-              world.y <= p.y + n.size.height + 14
+              world.x >= p.x - 20 &&
+              world.x <= p.x + n.size.width + 20 &&
+              world.y >= p.y - 20 &&
+              world.y <= p.y + n.size.height + 20
             );
-          })?.id ?? null
+          }) ?? null
         : null;
+      const hoverTargetSide = hoverTargetNode
+        ? getNearestSide(displayPos[hoverTargetNode.id] ?? hoverTargetNode.position, hoverTargetNode.size, world)
+        : null;
+
+      let hoverEdgeId: EdgeId | null = null;
+      let hoverEdgePoint: Point | null = null;
+      if (moved && !linkDrag.branchFromEdgeId && !hoverTargetNode) {
+        const edgeSnapThreshold = Math.min(28, Math.max(16, 20 / Math.max(0.5, camera.zoom)));
+        let bestDist = edgeSnapThreshold;
+        for (const edge of visibleEdges) {
+          if (edge.from === linkDrag.fromId || edge.to === linkDrag.fromId) continue;
+          const ef = map.nodes[edge.from];
+          const et = map.nodes[edge.to];
+          if (!ef || !et) continue;
+          const { sx, sy, tx, ty, isVert } = getEdgeAnchors(ef, et, edge);
+          const connStyle = edge.style?.style ?? map.view.connectorStyle;
+          const hit = getClosestPointOnConnector(
+            world,
+            sx,
+            sy,
+            tx,
+            ty,
+            connStyle,
+            isVert,
+            edge.kind === 'CrossLink',
+            edge.fromSide,
+            edge.toSide,
+          );
+          if (hit.dist < bestDist) {
+            bestDist = hit.dist;
+            hoverEdgeId = edge.id;
+            hoverEdgePoint = hit.point;
+          }
+        }
+      }
+
       setLinkDrag({
         ...linkDrag,
         pointerWorld: world,
         moved,
         shiftKey: e.shiftKey,
-        hoverTargetId: hoverTarget,
+        hoverTargetId: hoverTargetNode?.id ?? null,
+        hoverTargetSide,
+        hoverEdgeId,
+        hoverEdgePoint,
       });
       return;
     }
@@ -357,6 +604,32 @@ export function MindMapCanvas({
           }
           nextPositions[id] = { x: Math.round(x), y: Math.round(y) };
         }
+
+        // Gentle Illustrator-style alignment snap (hold Alt to temporarily bypass)
+        if (!e.altKey && !map.view.snapToGrid && dragRef.current.nodeIds.length === 1) {
+          const dragId = dragRef.current.nodeIds[0];
+          const dragNode = map.nodes[dragId];
+          if (dragNode) {
+            const raw = nextPositions[dragId];
+            const others = visibleNodes
+              .filter((n) => n.id !== dragId)
+              .map((n) => {
+                const p = displayPos[n.id] ?? n.position;
+                return { x: p.x, y: p.y, width: n.size.width, height: n.size.height };
+              });
+            const threshold = Math.min(9, Math.max(4, 6 / Math.max(0.4, camera.zoom)));
+            const { snappedPos, guides } = computeSmartGuides(
+              { x: raw.x, y: raw.y, width: dragNode.size.width, height: dragNode.size.height },
+              others,
+              threshold,
+            );
+            nextPositions[dragId] = snappedPos;
+            setSmartGuides(guides);
+          }
+        } else {
+          setSmartGuides((prev) => (prev.length === 0 ? prev : []));
+        }
+
         onMoveNodes(nextPositions);
       }
       return;
@@ -383,9 +656,38 @@ export function MindMapCanvas({
     }
 
     if (linkDrag) {
+      if (linkDrag.branchFromEdgeId) {
+        if (!linkDrag.moved) {
+          e.preventDefault();
+          onBranchEdge(linkDrag.branchFromEdgeId, undefined, linkDrag.branchMidPoint);
+          setHoveredEdgeId(null);
+          setLinkDrag(null);
+          return;
+        }
+        const world = screenToWorld(e.clientX, e.clientY);
+        const edge = map.edges[linkDrag.branchFromEdgeId];
+        const target = Object.values(map.nodes).find((n) => {
+          if (hiddenIds.has(n.id)) return false;
+          if (edge && (n.id === edge.from || n.id === edge.to)) return false;
+          const p = displayPos[n.id] ?? n.position;
+          return (
+            world.x >= p.x - 20 &&
+            world.x <= p.x + n.size.width + 20 &&
+            world.y >= p.y - 20 &&
+            world.y <= p.y + n.size.height + 20
+          );
+        });
+        if (target) {
+          onBranchEdge(linkDrag.branchFromEdgeId, target.id, linkDrag.branchMidPoint);
+          setHoveredEdgeId(null);
+        }
+        setLinkDrag(null);
+        return;
+      }
       if (linkDrag.fromPlus && !linkDrag.moved) {
-        // Short click on "+" creates a new child node as before
-        onAddChild(linkDrag.fromId);
+        // Short click on "+" creates a new child node on that exact side and focuses it for typing
+        e.preventDefault();
+        onAddChild(linkDrag.fromId, linkDrag.fromSide);
         setLinkDrag(null);
         return;
       }
@@ -394,20 +696,42 @@ export function MindMapCanvas({
         if (hiddenIds.has(n.id) || n.id === linkDrag.fromId) return false;
         const p = displayPos[n.id] ?? n.position;
         return (
-          world.x >= p.x - 14 &&
-          world.x <= p.x + n.size.width + 14 &&
-          world.y >= p.y - 14 &&
-          world.y <= p.y + n.size.height + 14
+          world.x >= p.x - 20 &&
+          world.x <= p.x + n.size.width + 20 &&
+          world.y >= p.y - 20 &&
+          world.y <= p.y + n.size.height + 20
         );
       });
       if (target) {
-        onCreateEdge(linkDrag.fromId, target.id, linkDrag.shiftKey ? 'CrossLink' : linkKind);
+        const fromNode = map.nodes[linkDrag.fromId];
+        const fp = fromNode ? displayPos[fromNode.id] ?? fromNode.position : null;
+        const tp = displayPos[target.id] ?? target.position;
+        const inferredToSide = getNearestSide(tp, target.size, world);
+        let inferredFromSide: HandleSide | undefined = linkDrag.fromSide;
+        if (!inferredFromSide && fromNode && fp) {
+          const fcx = fp.x + fromNode.size.width / 2;
+          const fcy = fp.y + fromNode.size.height / 2;
+          const tcx = tp.x + target.size.width / 2;
+          const tcy = tp.y + target.size.height / 2;
+          if (Math.abs(tcx - fcx) >= Math.abs(tcy - fcy)) {
+            inferredFromSide = tcx >= fcx ? 'right' : 'left';
+          } else {
+            inferredFromSide = tcy >= fcy ? 'bottom' : 'top';
+          }
+        }
+        onCreateEdge(linkDrag.fromId, target.id, linkDrag.shiftKey ? 'CrossLink' : linkKind, {
+          fromSide: inferredFromSide,
+          toSide: inferredToSide,
+        });
+      } else if (linkDrag.hoverEdgeId && linkDrag.hoverEdgePoint) {
+        onJoinEdge(linkDrag.hoverEdgeId, linkDrag.fromId, linkDrag.hoverEdgePoint, linkDrag.fromSide);
       }
       setLinkDrag(null);
     }
 
     if (dragRef.current) {
       dragRef.current = null;
+      setSmartGuides((prev) => (prev.length === 0 ? prev : []));
     }
 
     if (boxSelect) {
@@ -444,15 +768,30 @@ export function MindMapCanvas({
     if (e.button === 1 || spaceDown || toolMode === 'pan') return;
     e.stopPropagation();
 
+    if (toolMode === 'text') {
+      e.preventDefault();
+      onSelectEdge(null);
+      onSelectNodes([node.id], false);
+      onStartEdit(node.id);
+      return;
+    }
+
     if (toolMode === 'link') {
       const world = screenToWorld(e.clientX, e.clientY);
+      const np = displayPos[node.id] ?? node.position;
+      const startSide = getNearestSide(np, node.size, world);
       setLinkDrag({
         fromId: node.id,
+        fromSide: startSide,
+        originAnchor: getPortPoint(np, node.size, startSide),
         pointerWorld: world,
         startClient: { x: e.clientX, y: e.clientY },
         moved: true,
         shiftKey: e.shiftKey,
         hoverTargetId: null,
+        hoverTargetSide: null,
+        hoverEdgeId: null,
+        hoverEdgePoint: null,
       });
       containerRef.current?.setPointerCapture(e.pointerId);
       return;
@@ -490,20 +829,29 @@ export function MindMapCanvas({
   const startLinkFromHandle = (
     e: React.PointerEvent,
     nodeId: NodeId,
-    options?: { fromPlus?: boolean; originAnchor?: Point },
+    options?: { fromPlus?: boolean; fromSide?: HandleSide; originAnchor?: Point },
   ) => {
     e.stopPropagation();
     e.preventDefault();
     const world = screenToWorld(e.clientX, e.clientY);
+    const fromNode = map.nodes[nodeId];
+    const fp = fromNode ? displayPos[nodeId] ?? fromNode.position : null;
+    const anchor =
+      options?.originAnchor ??
+      (fromNode && fp && options?.fromSide ? getPortPoint(fp, fromNode.size, options.fromSide) : undefined);
     setLinkDrag({
       fromId: nodeId,
+      fromSide: options?.fromSide,
       pointerWorld: world,
       startClient: { x: e.clientX, y: e.clientY },
-      originAnchor: options?.originAnchor,
+      originAnchor: anchor,
       fromPlus: options?.fromPlus,
       moved: !options?.fromPlus,
       shiftKey: e.shiftKey,
       hoverTargetId: null,
+      hoverTargetSide: null,
+      hoverEdgeId: null,
+      hoverEdgePoint: null,
     });
     containerRef.current?.setPointerCapture(e.pointerId);
   };
@@ -543,9 +891,11 @@ export function MindMapCanvas({
     ? 'cursor-grabbing'
     : spaceDown || toolMode === 'pan'
       ? 'cursor-grab'
-      : toolMode === 'add' || linkDrag
-        ? 'cursor-crosshair'
-        : 'cursor-default';
+      : toolMode === 'text'
+        ? 'cursor-text'
+        : toolMode === 'add' || linkDrag
+          ? 'cursor-crosshair'
+          : 'cursor-default';
 
   const getEdgeAnchors = (from: MindNode, to: MindNode, edge: MindEdge) => {
     const fp = displayPos[from.id] ?? from.position;
@@ -557,6 +907,18 @@ export function MindMapCanvas({
 
     if (map.view.layoutMode === 'radial') {
       return { sx: fcx, sy: fcy, tx: tcx, ty: tcy, isVert: false };
+    }
+    // Honor explicit side ports chosen by dragging (e.g. Ali right → Fati left stays horizontal!)
+    if (edge.fromSide && edge.toSide) {
+      const sp = getPortPoint(fp, from.size, edge.fromSide);
+      const tpPort = getPortPoint(tp, to.size, edge.toSide);
+      return {
+        sx: sp.x,
+        sy: sp.y,
+        tx: tpPort.x,
+        ty: tpPort.y,
+        isVert: edge.fromSide === 'top' || edge.fromSide === 'bottom',
+      };
     }
     if (edge.kind === 'CrossLink') {
       if (Math.abs(tcx - fcx) < 90) {
@@ -646,10 +1008,19 @@ export function MindMapCanvas({
               const from = map.nodes[edge.from];
               const to = map.nodes[edge.to];
               if (!from || !to) return null;
+              const { sx, sy, tx, ty } = getEdgeAnchors(from, to, edge);
               const c1 = from.style.color ?? getDepthColors(map.view.palette, depths[from.id] ?? 0, theme).line;
               const c2 = to.style.color ?? getDepthColors(map.view.palette, depths[to.id] ?? 0, theme).line;
               return (
-                <linearGradient key={`g-${edge.id}`} id={`edge-grad-${edge.id}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                <linearGradient
+                  key={`g-${edge.id}`}
+                  id={`edge-grad-${edge.id}`}
+                  gradientUnits="userSpaceOnUse"
+                  x1={sx}
+                  y1={sy}
+                  x2={tx}
+                  y2={ty}
+                >
                   <stop offset="0%" stopColor={c1} stopOpacity={edge.kind === 'CrossLink' ? 0.78 : 0.92} />
                   <stop offset="100%" stopColor={c2} stopOpacity={edge.kind === 'CrossLink' ? 0.78 : 0.92} />
                 </linearGradient>
@@ -686,7 +1057,17 @@ export function MindMapCanvas({
             const { sx, sy, tx, ty, isVert } = getEdgeAnchors(from, to, edge);
             const connStyle = edge.style?.style ?? map.view.connectorStyle;
             const isCross = edge.kind === 'CrossLink';
-            const d = buildConnectorPath(sx, sy, tx, ty, connStyle, isVert, isCross);
+            const d = buildConnectorPath(
+              sx,
+              sy,
+              tx,
+              ty,
+              connStyle,
+              isVert,
+              isCross,
+              edge.fromSide,
+              edge.toSide,
+            );
             const isSelected = selectedEdgeId === edge.id;
             const isHovered = hoveredEdgeId === edge.id;
             const thickness = edge.style?.thickness ?? map.view.lineThickness;
@@ -695,28 +1076,30 @@ export function MindMapCanvas({
 
             return (
               <g key={edge.id} style={{ color: edge.style?.color ?? getDepthColors(map.view.palette, depths[to.id] ?? 0, theme).line }}>
-                {/* Wide invisible hit target for easy edge selection */}
+                {/* Wide invisible hit target for easy edge selection (uses pointerDown so canvas capture doesn't swallow clicks) */}
                 <path
                   d={d}
+                  data-testid={`edge-hit-${edge.id}`}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth={14}
+                  strokeWidth={20}
                   className="pointer-events-auto cursor-pointer"
                   onMouseEnter={() => setHoveredEdgeId(edge.id)}
                   onMouseLeave={() => setHoveredEdgeId(null)}
-                  onClick={(e) => {
+                  onPointerDown={(e) => {
                     e.stopPropagation();
+                    e.preventDefault();
                     onSelectNodes([]);
                     onSelectEdge(edge.id);
                   }}
                 />
-                {(isSelected || isHovered) && (
+                {(isSelected || isHovered || linkDrag?.hoverEdgeId === edge.id) && (
                   <path
                     d={d}
                     fill="none"
                     stroke="#0A84FF"
-                    strokeOpacity={isSelected ? 0.35 : 0.2}
-                    strokeWidth={thickness + 6}
+                    strokeOpacity={linkDrag?.hoverEdgeId === edge.id ? 0.42 : isSelected ? 0.36 : 0.22}
+                    strokeWidth={linkDrag?.hoverEdgeId === edge.id ? thickness + 7.5 : thickness + 6}
                     strokeLinecap="round"
                   />
                 )}
@@ -726,24 +1109,45 @@ export function MindMapCanvas({
                   stroke={isSelected ? '#0A84FF' : color}
                   strokeWidth={isSelected ? thickness + 0.6 : thickness}
                   strokeLinecap="round"
-                  strokeDasharray={isCross || edge.style?.dashed ? '6 5' : undefined}
+                  strokeDasharray={(!(from.junction || to.junction) && isCross) || edge.style?.dashed ? '6 5' : undefined}
                   markerEnd={showArrow ? (isSelected ? 'url(#nodal-arrow-accent)' : 'url(#nodal-arrow)') : undefined}
-                  opacity={isCross && !isSelected && !isHovered ? 0.72 : 0.94}
+                  opacity={!(from.junction || to.junction) && isCross && !isSelected && !isHovered ? 0.72 : 0.94}
                 />
               </g>
             );
           })}
 
-          {/* Live link-drag preview wire */}
-          {linkDrag && linkDrag.moved && map.nodes[linkDrag.fromId] && (() => {
+          {/* Live link-drag preview wire (works from node handles AND from an edge midpoint branch!) */}
+          {linkDrag && linkDrag.moved && (linkDrag.branchMidPoint || map.nodes[linkDrag.fromId]) && (() => {
             const from = map.nodes[linkDrag.fromId];
-            const fp = displayPos[from.id] ?? from.position;
-            const sx = linkDrag.originAnchor?.x ?? fp.x + from.size.width;
-            const sy = linkDrag.originAnchor?.y ?? fp.y + from.size.height / 2;
+            const fp = from ? displayPos[from.id] ?? from.position : null;
+            const fromSide: HandleSide = linkDrag.fromSide ?? (vertical ? 'bottom' : 'right');
+            const origin =
+              linkDrag.originAnchor ??
+              linkDrag.branchMidPoint ??
+              (from && fp ? getPortPoint(fp, from.size, fromSide) : linkDrag.pointerWorld);
+            const sx = origin.x;
+            const sy = origin.y;
             const targetNode = linkDrag.hoverTargetId ? map.nodes[linkDrag.hoverTargetId] : null;
             const tp = targetNode ? displayPos[targetNode.id] ?? targetNode.position : null;
-            const tx = targetNode && tp ? tp.x : linkDrag.pointerWorld.x;
-            const ty = targetNode && tp ? tp.y + targetNode.size.height / 2 : linkDrag.pointerWorld.y;
+            const toSide: HandleSide | undefined =
+              targetNode && tp
+                ? linkDrag.hoverTargetSide ?? getNearestSide(tp, targetNode.size, linkDrag.pointerWorld)
+                : undefined;
+            const targetPort =
+              targetNode && tp && toSide ? getPortPoint(tp, targetNode.size, toSide) : null;
+            const edgeSnapPoint = !targetPort ? linkDrag.hoverEdgePoint : null;
+            const tx = targetPort ? targetPort.x : edgeSnapPoint ? edgeSnapPoint.x : linkDrag.pointerWorld.x;
+            const ty = targetPort ? targetPort.y : edgeSnapPoint ? edgeSnapPoint.y : linkDrag.pointerWorld.y;
+            const snapToSide: HandleSide | undefined = edgeSnapPoint
+              ? Math.abs(tx - sx) >= Math.abs(ty - sy)
+                ? tx >= sx
+                  ? 'left'
+                  : 'right'
+                : ty >= sy
+                  ? 'top'
+                  : 'bottom'
+              : toSide;
             const d = buildConnectorPath(
               sx,
               sy,
@@ -751,9 +1155,15 @@ export function MindMapCanvas({
               ty,
               map.view.connectorStyle,
               vertical,
+              false,
+              linkDrag.branchMidPoint ? undefined : snapToSide ? fromSide : undefined,
+              linkDrag.branchMidPoint ? undefined : snapToSide,
             );
             return (
               <g>
+                {linkDrag.branchMidPoint && (
+                  <circle cx={sx} cy={sy} r={6} fill="#0A84FF" opacity={0.95} />
+                )}
                 <path
                   d={d}
                   fill="none"
@@ -767,15 +1177,72 @@ export function MindMapCanvas({
                   fill="none"
                   stroke="#0A84FF"
                   strokeWidth={2.2}
-                  strokeDasharray={linkDrag.shiftKey || linkKind === 'CrossLink' ? '6 5' : undefined}
+                  strokeDasharray={!linkDrag.branchMidPoint && !edgeSnapPoint && (linkDrag.shiftKey || linkKind === 'CrossLink') ? '6 5' : undefined}
                   strokeLinecap="round"
                   opacity={0.96}
                 />
-                <circle cx={tx} cy={ty} r={4.5} fill="#0A84FF" />
+                {(targetPort || edgeSnapPoint) && (
+                  <circle
+                    cx={tx}
+                    cy={ty}
+                    r={edgeSnapPoint ? 10 : 8}
+                    fill={edgeSnapPoint ? 'rgba(10,132,255,0.26)' : 'rgba(10,132,255,0.2)'}
+                    stroke="#0A84FF"
+                    strokeWidth={2}
+                  />
+                )}
+                <circle cx={tx} cy={ty} r={edgeSnapPoint ? 5.5 : 4.5} fill="#0A84FF" />
               </g>
             );
           })()}
         </svg>
+
+        {/* Crisp hairline smart alignment guides (Illustrator-style gentle snap, behind nodes so text stays spotless) */}
+        {smartGuides.length > 0 && (
+          <svg
+            aria-hidden="true"
+            data-testid="smart-guides"
+            className="absolute overflow-visible pointer-events-none"
+            style={{ left: 0, top: 0, width: 1, height: 1, zIndex: 0 }}
+          >
+            {smartGuides.map((g, i) => {
+              const sw = 1.2 / camera.zoom;
+              const dash = `${4 / camera.zoom} ${3 / camera.zoom}`;
+              const r = 2.8 / camera.zoom;
+              return g.axis === 'y' ? (
+                <g key={`sg-${i}`}>
+                  <line
+                    x1={g.from}
+                    y1={g.position}
+                    x2={g.to}
+                    y2={g.position}
+                    stroke="#0A84FF"
+                    strokeOpacity={0.9}
+                    strokeWidth={sw}
+                    strokeDasharray={dash}
+                  />
+                  <circle cx={g.from} cy={g.position} r={r} fill="#0A84FF" />
+                  <circle cx={g.to} cy={g.position} r={r} fill="#0A84FF" />
+                </g>
+              ) : (
+                <g key={`sg-${i}`}>
+                  <line
+                    x1={g.position}
+                    y1={g.from}
+                    x2={g.position}
+                    y2={g.to}
+                    stroke="#0A84FF"
+                    strokeOpacity={0.9}
+                    strokeWidth={sw}
+                    strokeDasharray={dash}
+                  />
+                  <circle cx={g.position} cy={g.from} r={r} fill="#0A84FF" />
+                  <circle cx={g.position} cy={g.to} r={r} fill="#0A84FF" />
+                </g>
+              );
+            })}
+          </svg>
+        )}
 
         {/* Nodes layer */}
         {visibleNodes.map((node) => {
@@ -813,6 +1280,56 @@ export function MindMapCanvas({
           const padY = node.style.paddingY ?? map.view.nodePaddingY;
           const fontSize = node.style.fontSize ?? (depth === 0 ? 15 : 13.5);
 
+          // Compact draggable circular junction dot for united multi-parent links
+          if (node.junction) {
+            return (
+              <div
+                key={node.id}
+                data-testid={`node-${node.id}`}
+                data-junction="true"
+                data-selected={isSelected ? 'true' : 'false'}
+                title="Junction dot — drag to move · click + to pull a united link"
+                style={{
+                  transform: `translate(${pos.x}px, ${pos.y}px)`,
+                  width: node.size.width,
+                  height: node.size.height,
+                  boxShadow:
+                    isDropTarget || isSelected
+                      ? '0 0 0 3px rgba(10,132,255,0.35), 0 4px 12px rgba(10,132,255,0.4)'
+                      : isHovered
+                        ? '0 0 0 4px rgba(10,132,255,0.24)'
+                        : '0 2px 8px rgba(0,0,0,0.4)',
+                }}
+                onPointerDown={(e) => handleNodePointerDown(e, node)}
+                onMouseEnter={() => setHoveredNodeId(node.id)}
+                onMouseLeave={() => setHoveredNodeId(null)}
+                className="group absolute left-0 top-0 rounded-full bg-[#0A84FF] border-2 border-[var(--bg-canvas)] cursor-grab active:cursor-grabbing z-20 animate-node-in"
+              >
+                {(isHovered || isSelected || toolMode === 'link') && (
+                  <button
+                    type="button"
+                    data-testid={`plus-handle-${node.id}`}
+                    aria-label="Pull another united link from junction"
+                    title="Click to add child · Drag to link to another node"
+                    onPointerDown={(e) => {
+                      const side: HandleSide = vertical ? 'right' : 'bottom';
+                      const anchor = getPortPoint(pos, node.size, side);
+                      startLinkFromHandle(e, node.id, { fromPlus: true, fromSide: side, originAnchor: anchor });
+                    }}
+                    style={
+                      vertical
+                        ? { right: -22, top: '50%', transform: 'translateY(-50%)' }
+                        : { bottom: -22, left: '50%', transform: 'translateX(-50%)' }
+                    }
+                    className="absolute w-[18px] h-[18px] rounded-full bg-[#0A84FF] text-white border border-white/30 flex items-center justify-center shadow-[0_2px_8px_rgba(10,132,255,0.5)] hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
+                  >
+                    <Plus className="w-3 h-3" strokeWidth={2.8} />
+                  </button>
+                )}
+              </div>
+            );
+          }
+
           return (
             <div
               key={node.id}
@@ -842,11 +1359,31 @@ export function MindMapCanvas({
                 onStartEdit(node.id);
               }}
               onMouseEnter={() => setHoveredNodeId(node.id)}
-              onMouseLeave={() => setHoveredNodeId(null)}
+              onMouseMove={(e) => {
+                if (lowDetail || isEditing || node.collapsed) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                const side = getNearestEdgeSide(
+                  (e.clientX - rect.left) / rect.width,
+                  (e.clientY - rect.top) / rect.height,
+                );
+                if (!side) return;
+                setHoveredPort((prev) =>
+                  prev?.nodeId === node.id && prev.side === side ? prev : { nodeId: node.id, side },
+                );
+              }}
+              onMouseLeave={() => {
+                setHoveredNodeId(null);
+                setHoveredPort((prev) => (prev?.nodeId === node.id ? null : prev));
+              }}
               className={`group absolute left-0 top-0 border select-none animate-node-in ${
                 !lowDetail ? 'nodal-node-shadow' : ''
               } transition-[box-shadow,border-color] duration-150 ${
-                toolMode === 'link' ? 'cursor-crosshair' : isEditing ? 'cursor-text' : 'cursor-grab active:cursor-grabbing'
+                toolMode === 'link'
+                  ? 'cursor-crosshair'
+                  : isEditing || toolMode === 'text'
+                    ? 'cursor-text'
+                    : 'cursor-grab active:cursor-grabbing'
               }`}
             >
               {/* Content */}
@@ -858,22 +1395,35 @@ export function MindMapCanvas({
                   {isEditing ? (
                     <input
                       ref={editInputRef}
+                      data-testid={`node-input-${node.id}`}
                       type="text"
+                      autoFocus
                       value={editValue}
                       placeholder="Type your idea..."
                       onChange={(e) => setEditValue(e.target.value)}
                       onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
                       onKeyDown={(e) => {
                         e.stopPropagation();
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           onFinishEdit(node.id, editValue);
+                        } else if (e.key === 'Tab') {
+                          e.preventDefault();
+                          onFinishEdit(node.id, editValue);
+                          onAddChild(node.id);
                         } else if (e.key === 'Escape') {
                           e.preventDefault();
                           onCancelEdit();
                         }
                       }}
-                      onBlur={() => onFinishEdit(node.id, editValue)}
+                      onBlur={() => {
+                        if (Date.now() - editStartedAtRef.current < 180) {
+                          requestAnimationFrame(() => editInputRef.current?.focus({ preventScroll: true }));
+                          return;
+                        }
+                        onFinishEdit(node.id, editValue);
+                      }}
                       className="w-full bg-transparent outline-none font-display font-medium text-center"
                       style={{ fontSize, color: textColor }}
                     />
@@ -896,187 +1446,612 @@ export function MindMapCanvas({
                   )}
 
                   {/* Rich kinds */}
-                  {!lowDetail && node.kind === 'note' && node.content.body && (
+                  {!lowDetail && node.kind === 'note' && (node.content.body || isSelected) && (
                     <div
                       className="text-[11.5px] leading-relaxed text-center whitespace-pre-wrap"
-                      style={{ opacity: 0.72 }}
+                      style={{ opacity: node.content.body ? 0.72 : 0.45 }}
                     >
-                      {node.content.body}
+                      {node.content.body || 'Add note details in Style → Content'}
                     </div>
                   )}
 
-                  {!lowDetail && node.kind === 'checklist' && (node.content.checklist?.length ?? 0) > 0 && (
-                    <div className="space-y-1 pt-0.5 text-left">
-                      {node.content.checklist!.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleChecklistItem(node.id, item.id);
-                          }}
-                          className="w-full flex items-center gap-2 text-[11.5px] leading-tight cursor-pointer hover:opacity-100 transition-opacity"
-                          style={{ opacity: item.done ? 0.72 : 0.94 }}
-                        >
-                          <span
-                            className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${
-                              item.done
-                                ? 'bg-[#0A84FF] border-[#0A84FF] text-white'
-                                : 'border-current/40'
-                            }`}
+                  {!lowDetail && node.kind === 'checklist' && (
+                    <div
+                      className="space-y-1 pt-0.5 text-left"
+                      onPointerDown={(e) => {
+                        if (editingItem?.nodeId === node.id) e.stopPropagation();
+                      }}
+                    >
+                      {(node.content.checklist ?? []).map((item, idx) => {
+                        const isItemEditing =
+                          editingItem?.nodeId === node.id && editingItem.itemId === item.id;
+                        const canDelete = (node.content.checklist?.length ?? 0) > 0;
+                        return (
+                          <div
+                            key={item.id}
+                            data-testid={`checklist-item-${node.id}-${item.id}`}
+                            className="group/item flex items-center gap-1.5 min-h-[21px] text-[11.5px] leading-tight"
                           >
-                            {item.done && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                          </span>
-                          <span className={`truncate ${item.done ? 'line-through' : ''}`}>
-                            {item.text}
-                          </span>
-                        </button>
-                      ))}
+                            <button
+                              type="button"
+                              aria-label={item.done ? 'Mark item incomplete' : 'Mark item complete'}
+                              data-testid={`checklist-toggle-${node.id}-${item.id}`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleChecklistItem(node.id, item.id);
+                              }}
+                              className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                                item.done
+                                  ? 'bg-[#0A84FF] border-[#0A84FF] text-white'
+                                  : 'border-current/45 hover:border-[#0A84FF]'
+                              }`}
+                            >
+                              {item.done && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                            </button>
+
+                            {isItemEditing ? (
+                              <input
+                                ref={itemInputRef}
+                                data-testid={`checklist-input-${node.id}-${item.id}`}
+                                type="text"
+                                autoFocus
+                                value={editingItemValue}
+                                placeholder={idx === 0 ? 'First item...' : 'New item...'}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditingItemValue(val);
+                                  onUpdateChecklistItem(node.id, item.id, val, false);
+                                }}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => {
+                                  e.stopPropagation();
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    skipItemBlurRef.current = true;
+                                    commitChecklistItem(node.id, item.id, editingItemValue, {
+                                      addNext: true,
+                                    });
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    skipItemBlurRef.current = true;
+                                    commitChecklistItem(node.id, item.id, editingItemValue, {
+                                      deleteIfEmpty: true,
+                                    });
+                                  } else if (e.key === 'Backspace' && editingItemValue === '') {
+                                    if ((node.content.checklist?.length ?? 0) > 1) {
+                                      e.preventDefault();
+                                      skipItemBlurRef.current = true;
+                                      onDeleteChecklistItem(node.id, item.id);
+                                      setEditingItem(null);
+                                    }
+                                  }
+                                }}
+                                onBlur={() => {
+                                  if (skipItemBlurRef.current) {
+                                    skipItemBlurRef.current = false;
+                                    return;
+                                  }
+                                  commitChecklistItem(node.id, item.id, editingItemValue, {
+                                    deleteIfEmpty: true,
+                                  });
+                                }}
+                                className="flex-1 min-w-0 bg-black/18 border border-[#0A84FF]/60 rounded-[4px] px-1 py-0.5 text-[11.5px] leading-tight outline-none"
+                                style={{ color: textColor }}
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                data-testid={`checklist-text-${node.id}-${item.id}`}
+                                title="Click to edit item"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => {
+                                  e.stopPropagation();
+                                  startEditChecklistItem(node.id, item.id, item.text);
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  startEditChecklistItem(node.id, item.id, item.text);
+                                }}
+                                className={`flex-1 min-w-0 text-left px-1 py-0.5 rounded-[4px] truncate cursor-text hover:bg-white/8 transition-colors ${
+                                  item.done ? 'line-through opacity-65' : item.text ? 'opacity-94' : 'opacity-45 italic'
+                                }`}
+                              >
+                                {item.text || (idx === 0 ? 'First item...' : 'New item...')}
+                              </button>
+                            )}
+
+                            {canDelete && (
+                              <button
+                                type="button"
+                                aria-label="Remove checklist item"
+                                data-testid={`checklist-delete-${node.id}-${item.id}`}
+                                title="Remove item"
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (isItemEditing) {
+                                    skipItemBlurRef.current = true;
+                                    setEditingItem(null);
+                                  }
+                                  onDeleteChecklistItem(node.id, item.id);
+                                }}
+                                className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-opacity cursor-pointer hover:text-[#FF453A] ${
+                                  isItemEditing
+                                    ? 'opacity-65 hover:opacity-100'
+                                    : 'opacity-0 group-hover/item:opacity-65 hover:!opacity-100'
+                                }`}
+                              >
+                                <X className="w-2.5 h-2.5" strokeWidth={2.5} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        data-testid={`checklist-add-${node.id}`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const newId = onAddChecklistItem(node.id);
+                          startEditChecklistItem(node.id, newId, '');
+                        }}
+                        className={`w-full flex items-center gap-1.5 px-0.5 py-0.5 mt-0.5 rounded-[5px] text-[11px] font-medium transition-opacity cursor-pointer hover:bg-white/8 ${
+                          isSelected || isHovered || (node.content.checklist?.length ?? 0) === 0
+                            ? 'opacity-72 hover:opacity-100'
+                            : 'opacity-45 hover:opacity-100'
+                        }`}
+                        style={{ color: textColor }}
+                      >
+                        <Plus className="w-3 h-3 shrink-0" strokeWidth={2.4} />
+                        <span>Add item</span>
+                      </button>
                     </div>
                   )}
 
-                  {!lowDetail && node.kind === 'link' && node.content.url && (
-                    <a
-                      href={node.content.url.startsWith('http') ? node.content.url : `https://${node.content.url}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center justify-center gap-1 text-[11px] font-medium opacity-80 hover:opacity-100 underline decoration-current/35 truncate"
-                    >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                      <span className="truncate">
-                        {node.content.url.replace(/^https?:\/\//, '')}
-                      </span>
-                    </a>
-                  )}
-
-                  {!lowDetail && node.kind === 'image' && (
-                    <div className="mt-0.5 w-full h-[96px] rounded-[9px] overflow-hidden bg-black/20 border border-white/10 flex items-center justify-center">
-                      {node.content.imageUrl ? (
-                        <img
-                          src={node.content.imageUrl}
-                          alt={node.content.title || 'Node image'}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                  {!lowDetail && node.kind === 'link' && (() => {
+                    const isEditingUrl = editingLinkNodeId === node.id;
+                    const commitUrl = (raw: string) => {
+                      onUpdateNodeContent(node.id, { url: raw.trim() });
+                      setEditingLinkNodeId(null);
+                    };
+                    if (isEditingUrl) {
+                      return (
+                        <input
+                          ref={linkInputRef}
+                          data-testid={`link-input-${node.id}`}
+                          type="url"
+                          autoFocus
+                          value={editingLinkValue}
+                          placeholder="https://example.com"
+                          onChange={(e) => setEditingLinkValue(e.target.value)}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              skipLinkBlurRef.current = true;
+                              commitUrl(editingLinkValue);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              skipLinkBlurRef.current = true;
+                              setEditingLinkNodeId(null);
+                            }
+                          }}
+                          onBlur={() => {
+                            if (skipLinkBlurRef.current) {
+                              skipLinkBlurRef.current = false;
+                              return;
+                            }
+                            commitUrl(editingLinkValue);
+                          }}
+                          className="w-full h-7 px-2 rounded-[6px] bg-black/22 border border-[#0A84FF]/70 text-[11.5px] outline-none"
+                          style={{ color: textColor }}
                         />
-                      ) : (
-                        <div className="flex flex-col items-center gap-1 text-[11px] opacity-55">
-                          <ImageIcon className="w-5 h-5" />
-                          <span>Add image URL</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                      );
+                    }
+                    return node.content.url ? (
+                      <div className="flex items-center justify-center gap-1 min-w-0">
+                        <a
+                          data-testid={`link-anchor-${node.id}`}
+                          href={
+                            node.content.url.startsWith('http')
+                              ? node.content.url
+                              : `https://${node.content.url}`
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium opacity-84 hover:opacity-100 underline decoration-current/35 truncate min-w-0"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            {node.content.url.replace(/^https?:\/\//, '')}
+                          </span>
+                        </a>
+                        {(isSelected || isHovered) && (
+                          <button
+                            type="button"
+                            data-testid={`link-edit-${node.id}`}
+                            aria-label="Edit link URL"
+                            title="Edit URL"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCancelEdit();
+                              setEditingItem(null);
+                              setEditingImageNodeId(null);
+                              skipLinkBlurRef.current = false;
+                              setEditingLinkValue(node.content.url ?? '');
+                              setEditingLinkNodeId(node.id);
+                            }}
+                            className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 opacity-72 hover:opacity-100 hover:bg-white/12 transition-opacity cursor-pointer"
+                          >
+                            <Pencil className="w-2.5 h-2.5" strokeWidth={2.2} />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`link-add-${node.id}`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCancelEdit();
+                          setEditingItem(null);
+                          setEditingImageNodeId(null);
+                          onSelectEdge(null);
+                          onSelectNodes([node.id], false);
+                          skipLinkBlurRef.current = false;
+                          setEditingLinkValue('');
+                          setEditingLinkNodeId(node.id);
+                        }}
+                        className="w-full h-7 rounded-[7px] border border-dashed border-current/30 hover:border-[#0A84FF] hover:bg-white/6 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium opacity-72 hover:opacity-100 transition-all cursor-pointer"
+                      >
+                        <Link2 className="w-3 h-3 shrink-0" />
+                        <span>Add URL</span>
+                      </button>
+                    );
+                  })()}
+
+                  {!lowDetail && node.kind === 'image' && (() => {
+                    const isEditingImgUrl = editingImageNodeId === node.id;
+                    const commitImgUrl = (raw: string) => {
+                      const trimmed = raw.trim();
+                      if (trimmed) onUpdateNodeContent(node.id, { imageUrl: trimmed });
+                      setEditingImageNodeId(null);
+                    };
+                    return (
+                      <div
+                        className="group/img relative mt-0.5 w-full h-[98px] rounded-[9px] overflow-hidden bg-black/22 border border-white/12 flex items-center justify-center"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const file = e.dataTransfer.files?.[0];
+                          void handleImageFileSelected(file, node.id);
+                        }}
+                      >
+                        {isEditingImgUrl ? (
+                          <div
+                            className="w-full h-full px-2.5 flex flex-col items-center justify-center gap-1.5"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              ref={imageInputRef}
+                              data-testid={`image-url-input-${node.id}`}
+                              type="url"
+                              autoFocus
+                              value={editingImageValue}
+                              placeholder="Paste image URL (https://...)"
+                              onChange={(e) => setEditingImageValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  skipImageBlurRef.current = true;
+                                  commitImgUrl(editingImageValue);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  skipImageBlurRef.current = true;
+                                  setEditingImageNodeId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (skipImageBlurRef.current) {
+                                  skipImageBlurRef.current = false;
+                                  return;
+                                }
+                                commitImgUrl(editingImageValue);
+                              }}
+                              className="w-full h-7 px-2 rounded-[6px] bg-black/30 border border-[#0A84FF]/70 text-[11px] outline-none"
+                              style={{ color: textColor }}
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openImageFilePicker(node.id);
+                              }}
+                              className="text-[10.5px] font-medium opacity-75 hover:opacity-100 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Upload className="w-2.5 h-2.5" />
+                              <span>or upload from device</span>
+                            </button>
+                          </div>
+                        ) : node.content.imageUrl ? (
+                          <>
+                            <img
+                              data-testid={`image-preview-${node.id}`}
+                              src={node.content.imageUrl}
+                              alt={node.content.title || 'Node image'}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <div
+                              className={`absolute top-1.5 right-1.5 flex items-center gap-1 p-0.5 rounded-lg bg-black/62 backdrop-blur-md border border-white/15 transition-opacity ${
+                                isSelected || isHovered ? 'opacity-100' : 'opacity-0'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                data-testid={`image-replace-${node.id}`}
+                                aria-label="Upload replacement image"
+                                title="Upload image"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openImageFilePicker(node.id);
+                                }}
+                                className="w-5 h-5 rounded-md text-white/90 hover:bg-white/18 flex items-center justify-center cursor-pointer"
+                              >
+                                <Upload className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`image-edit-url-${node.id}`}
+                                aria-label="Edit image URL"
+                                title="Edit image URL"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  skipImageBlurRef.current = false;
+                                  setEditingImageValue(
+                                    node.content.imageUrl?.startsWith('data:')
+                                      ? ''
+                                      : node.content.imageUrl ?? '',
+                                  );
+                                  setEditingImageNodeId(node.id);
+                                }}
+                                className="w-5 h-5 rounded-md text-white/90 hover:bg-white/18 flex items-center justify-center cursor-pointer"
+                              >
+                                <Link2 className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`image-clear-${node.id}`}
+                                aria-label="Remove image"
+                                title="Remove image"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdateNodeContent(node.id, { imageUrl: '' });
+                                }}
+                                className="w-5 h-5 rounded-md text-white/90 hover:text-[#FF453A] hover:bg-white/18 flex items-center justify-center cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-2 px-2">
+                            <ImageIcon className="w-5 h-5 opacity-48" />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`image-upload-${node.id}`}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onCancelEdit();
+                                  onSelectEdge(null);
+                                  onSelectNodes([node.id], false);
+                                  openImageFilePicker(node.id);
+                                }}
+                                className="h-6 px-2.5 rounded-md bg-[#0A84FF] text-white text-[10.5px] font-medium inline-flex items-center gap-1 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                              >
+                                <Upload className="w-2.5 h-2.5" strokeWidth={2.4} />
+                                <span>Upload</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`image-add-url-${node.id}`}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onCancelEdit();
+                                  setEditingItem(null);
+                                  setEditingLinkNodeId(null);
+                                  onSelectEdge(null);
+                                  onSelectNodes([node.id], false);
+                                  skipImageBlurRef.current = false;
+                                  setEditingImageValue('');
+                                  setEditingImageNodeId(node.id);
+                                }}
+                                className="h-6 px-2.5 rounded-md bg-white/10 hover:bg-white/18 border border-white/15 text-[10.5px] font-medium inline-flex items-center gap-1 transition-all cursor-pointer"
+                              >
+                                <Link2 className="w-2.5 h-2.5" strokeWidth={2.4} />
+                                <span>URL</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="w-full h-full" />
               )}
 
-              {/* Circular collapse button (like the reference "<" button) */}
-              {hasChildren && !minimalDetail && (
-                <button
-                  type="button"
-                  aria-label={node.collapsed ? `Expand ${node.content.title || 'branch'}` : `Collapse ${node.content.title || 'branch'}`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleCollapse(node.id);
-                  }}
-                  style={{
-                    borderColor: hexWithAlpha(border, 0.72),
-                    backgroundColor: node.collapsed
-                      ? border
-                      : theme === 'dark'
-                        ? '#141418'
-                        : '#FFFFFF',
-                    color: node.collapsed ? '#FFFFFF' : textColor,
-                    ...(vertical
-                      ? { bottom: -11, left: '50%', transform: 'translateX(-50%)' }
-                      : { right: -11, top: '50%', transform: 'translateY(-50%)' }),
-                  }}
-                  className="absolute z-20 h-[22px] min-w-[22px] px-1 rounded-full border flex items-center justify-center text-[10px] font-mono-nums font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.3)] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
-                >
-                  {node.collapsed ? (
+              {/* Only show compact expand badge when a branch is actually collapsed (resting "<" icon removed) */}
+              {node.collapsed && hiddenCount > 0 && !minimalDetail && (() => {
+                const outgoingHier = Object.values(map.edges).find(
+                  (e) => e.from === node.id && e.kind === 'Hierarchy',
+                );
+                const collapseVert = outgoingHier?.fromSide
+                  ? outgoingHier.fromSide === 'bottom' || outgoingHier.fromSide === 'top'
+                  : vertical;
+                return (
+                  <button
+                    type="button"
+                    aria-label={`Expand ${node.content.title || 'branch'}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleCollapse(node.id);
+                    }}
+                    style={{
+                      borderColor: hexWithAlpha(border, 0.72),
+                      backgroundColor: border,
+                      color: '#FFFFFF',
+                      ...(collapseVert
+                        ? { bottom: -11, left: '50%', transform: 'translateX(-50%)' }
+                        : { right: -11, top: '50%', transform: 'translateY(-50%)' }),
+                    }}
+                    className="absolute z-20 h-[22px] min-w-[22px] px-1 rounded-full border flex items-center justify-center text-[10px] font-mono-nums font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.3)] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                  >
                     <span className="flex items-center gap-0.5">
                       <span>{hiddenCount}</span>
                       <ChevronRight className="w-2.5 h-2.5" strokeWidth={2.5} />
                     </span>
-                  ) : (
-                    <ChevronLeft className="w-3 h-3" strokeWidth={2.4} />
-                  )}
-                </button>
-              )}
+                  </button>
+                );
+              })()}
 
-              {/* Invisible hover bridge so moving from mother node to collapse "<" and "+" never drops hover */}
-              {!lowDetail && (isHovered || isSelected || toolMode === 'link') && !isEditing && (
-                <div
-                  aria-hidden="true"
-                  className="absolute pointer-events-auto"
-                  style={
-                    vertical
-                      ? { bottom: hasChildren ? -50 : -24, left: '50%', transform: 'translateX(-50%)', width: 42, height: hasChildren ? 52 : 26 }
-                      : { right: hasChildren ? -50 : -24, top: '50%', transform: 'translateY(-50%)', width: hasChildren ? 52 : 26, height: 40 }
-                  }
-                />
-              )}
-
-              {/* "+" action handle on EVERY node: click to add child, drag to link to any other node */}
-              {!lowDetail && (isHovered || isSelected || toolMode === 'link') && !isEditing && (
-                <button
-                  type="button"
-                  data-testid={`plus-handle-${node.id}`}
-                  aria-label={`Add child or drag to link from ${node.content.title || 'node'}`}
-                  title="Click to add child · Drag to link to another node"
-                  onPointerDown={(e) => {
-                    const anchor: Point = vertical
-                      ? { x: pos.x + node.size.width / 2, y: pos.y + node.size.height }
-                      : { x: pos.x + node.size.width, y: pos.y + node.size.height / 2 };
-                    startLinkFromHandle(e, node.id, { fromPlus: true, originAnchor: anchor });
-                  }}
-                  style={
-                    vertical
-                      ? {
-                          bottom: hasChildren ? -36 : -11,
-                          left: '50%',
-                          transform: 'translateX(-50%)',
-                        }
-                      : {
-                          right: hasChildren ? -36 : -11,
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                        }
-                  }
-                  className="absolute z-20 w-[22px] h-[22px] rounded-full bg-[#0A84FF] text-white flex items-center justify-center shadow-[0_3px_10px_rgba(10,132,255,0.5)] hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
-                >
-                  <Plus className="w-3.5 h-3.5" strokeWidth={2.7} />
-                </button>
-              )}
-
-              {/* Connection drag handles fade in on hover */}
-              {!lowDetail && !isEditing && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Drag to link from left"
-                    title="Drag to connect (Shift = Cross-link)"
-                    onPointerDown={(e) => startLinkFromHandle(e, node.id)}
-                    className={`absolute left-[-5px] top-1/2 -translate-y-1/2 w-[10px] h-[10px] rounded-full bg-[var(--bg-panel-solid)] border-2 border-[#0A84FF] transition-opacity duration-150 cursor-crosshair hover:scale-125 ${
-                      isHovered || isSelected || toolMode === 'link' ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    aria-label="Drag to link from top"
-                    title="Drag to connect (Shift = Cross-link)"
-                    onPointerDown={(e) => startLinkFromHandle(e, node.id)}
-                    className={`absolute top-[-5px] left-1/2 -translate-x-1/2 w-[10px] h-[10px] rounded-full bg-[var(--bg-panel-solid)] border-2 border-[#0A84FF] transition-opacity duration-150 cursor-crosshair hover:scale-125 ${
-                      isHovered || toolMode === 'link' ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                    }`}
-                  />
-                </>
-              )}
+              {/* 4-side port dots: hovering any dot smoothly moves the single blue "+" button onto that exact side */}
+              {!lowDetail && !isEditing && !node.collapsed && (() => {
+                const showPorts = isHovered || isSelected || toolMode === 'link';
+                const defaultPlusSide: HandleSide = vertical ? 'bottom' : 'right';
+                const activePlusSide: HandleSide =
+                  hoveredPort?.nodeId === node.id ? hoveredPort.side : defaultPlusSide;
+                const sides: Array<{ side: HandleSide; posClass: string; stripClass: string }> = [
+                  {
+                    side: 'top',
+                    posClass: 'top-0 left-1/2 -translate-x-1/2 -translate-y-1/2',
+                    stripClass: 'top-[-18px] left-2 right-2 h-[20px]',
+                  },
+                  {
+                    side: 'right',
+                    posClass: 'right-0 top-1/2 translate-x-1/2 -translate-y-1/2',
+                    stripClass: 'right-[-18px] top-2 bottom-2 w-[20px]',
+                  },
+                  {
+                    side: 'bottom',
+                    posClass: 'bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2',
+                    stripClass: 'bottom-[-18px] left-2 right-2 h-[20px]',
+                  },
+                  {
+                    side: 'left',
+                    posClass: 'left-0 top-1/2 -translate-x-1/2 -translate-y-1/2',
+                    stripClass: 'left-[-18px] top-2 bottom-2 w-[20px]',
+                  },
+                ];
+                return sides.map(({ side, posClass, stripClass }) => {
+                  const isPlusHere = activePlusSide === side;
+                  return (
+                    <div key={side} className="contents">
+                      {/* Full-side hover strip just outside each edge so moving near any side brings the + button there */}
+                      <div
+                        aria-hidden="true"
+                        data-testid={`edge-strip-${side}-${node.id}`}
+                        onMouseMove={(e) => e.stopPropagation()}
+                        onMouseEnter={() => {
+                          setHoveredNodeId(node.id);
+                          setHoveredPort({ nodeId: node.id, side });
+                        }}
+                        className={`absolute z-10 ${stripClass} ${
+                          showPorts ? 'pointer-events-auto' : 'pointer-events-none'
+                        }`}
+                      />
+                      <div
+                        data-testid={`port-zone-${side}-${node.id}`}
+                        onMouseMove={(e) => e.stopPropagation()}
+                        onMouseEnter={() => {
+                          setHoveredNodeId(node.id);
+                          setHoveredPort({ nodeId: node.id, side });
+                        }}
+                        className={`absolute z-20 w-[30px] h-[30px] flex items-center justify-center ${posClass} ${
+                          showPorts ? 'pointer-events-auto' : 'pointer-events-none'
+                        }`}
+                      >
+                      {isPlusHere ? (
+                        <button
+                          type="button"
+                          data-testid={`plus-handle-${node.id}`}
+                          data-side={side}
+                          aria-label={`Add child or drag to link from ${side}`}
+                          title={`Click to add node on ${side} · Drag to link`}
+                          onPointerDown={(e) => {
+                            const anchor = getPortPoint(pos, node.size, side);
+                            startLinkFromHandle(e, node.id, {
+                              fromPlus: true,
+                              fromSide: side,
+                              originAnchor: anchor,
+                            });
+                          }}
+                          className={`w-[22px] h-[22px] rounded-full bg-[#0A84FF] text-white flex items-center justify-center shadow-[0_3px_10px_rgba(10,132,255,0.52)] hover:scale-110 active:scale-95 transition-all duration-150 cursor-crosshair ${
+                            showPorts ? 'opacity-100 scale-100' : 'opacity-0 scale-75 pointer-events-none'
+                          }`}
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2.7} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`handle-${side}-${node.id}`}
+                          aria-label={`Drag to link from ${side}`}
+                          title={`Hover to move + here · Drag to link from ${side}`}
+                          onPointerDown={(e) => startLinkFromHandle(e, node.id, { fromSide: side })}
+                          className={`w-[11px] h-[11px] rounded-full bg-[var(--bg-panel-solid)] border-2 border-[#0A84FF] transition-all duration-150 cursor-crosshair ${
+                            showPorts ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          }`}
+                        />
+                      )}
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
 
               {/* Subtle resize grip bottom-right when selected */}
               {isSelected && !lowDetail && !isEditing && (
@@ -1104,25 +2079,13 @@ export function MindMapCanvas({
               const from = map.nodes[edge.from];
               const to = map.nodes[edge.to];
               if (!from || !to) return null;
-              const { sx, sy, tx, ty } = getEdgeAnchors(from, to, edge);
+              const { sx, sy, tx, ty, isVert } = getEdgeAnchors(from, to, edge);
               const isSelected = selectedEdgeId === edge.id;
               const isCross = edge.kind === 'CrossLink';
-              const dx = tx - sx;
-              const dy = ty - sy;
-              const dist = Math.hypot(dx, dy);
-              // Approximate cubic midpoint (t=0.5) for bowed cross-links
-              let lx = (sx + tx) / 2;
-              let ly = (sy + ty) / 2;
-              if (isCross && Math.abs(dx) < 90) {
-                const bow = Math.min(130, Math.max(72, dist * 0.34));
-                lx = (sx + tx) / 2 + bow * 0.75;
-              } else if (isCross) {
-                const arc = Math.min(120, Math.max(54, Math.abs(dx) * 0.42));
-                lx = 0.125 * sx + 0.375 * (sx + arc) + 0.375 * (tx - arc * 0.55) + 0.125 * tx;
-                ly = 0.125 * sy + 0.375 * (sy + dy * 0.12) + 0.375 * ty + 0.125 * ty;
-              }
+              const connStyle = edge.style?.style ?? map.view.connectorStyle;
+              const mid = getConnectorMidpoint(sx, sy, tx, ty, connStyle, isVert, isCross, edge.fromSide, edge.toSide);
               return (
-                <g key={`lbl-${edge.id}`} transform={`translate(${lx}, ${ly})`}>
+                <g key={`lbl-${edge.id}`} transform={`translate(${mid.x}, ${mid.y})`}>
                   <rect
                     x={-edge.label.length * 3.5 - 8}
                     y={-10}
@@ -1148,6 +2111,132 @@ export function MindMapCanvas({
             })}
           </svg>
         )}
+
+        {/* Inline midpoint controls: Cut link (scissors) + Unite/Branch (+) */}
+        {!lowDetail && !linkDrag && visibleEdges.map((edge) => {
+          const isSelected = selectedEdgeId === edge.id;
+          const isHovered = hoveredEdgeId === edge.id;
+          if (!isSelected && !isHovered) return null;
+          const from = map.nodes[edge.from];
+          const to = map.nodes[edge.to];
+          if (!from || !to) return null;
+          const { sx, sy, tx, ty, isVert } = getEdgeAnchors(from, to, edge);
+          const connStyle = edge.style?.style ?? map.view.connectorStyle;
+          const mid = getConnectorMidpoint(
+            sx,
+            sy,
+            tx,
+            ty,
+            connStyle,
+            isVert,
+            edge.kind === 'CrossLink',
+            edge.fromSide,
+            edge.toSide,
+          );
+          const offsetY = edge.label && map.view.showLabels ? -24 : 0;
+          const canBranch = !from.junction && !to.junction;
+          return (
+            <div
+              key={`edge-actions-${edge.id}`}
+              onMouseEnter={() => setHoveredEdgeId(edge.id)}
+              onMouseLeave={() => setHoveredEdgeId(null)}
+              style={{
+                left: mid.x,
+                top: mid.y + offsetY,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="absolute z-40 flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                data-testid={`cut-edge-${edge.id}`}
+                aria-label="Cut link"
+                title="Cut / remove link (Delete)"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHoveredEdgeId(null);
+                  onDeleteEdge(edge.id);
+                }}
+                className="w-[26px] h-[26px] rounded-full bg-[#FF453A] text-white border border-white/25 shadow-[0_4px_14px_rgba(255,69,58,0.45)] flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+              >
+                <Scissors className="w-3.5 h-3.5" strokeWidth={2.2} />
+              </button>
+              {canBranch && (
+                <button
+                  type="button"
+                  data-testid={`branch-edge-${edge.id}`}
+                  aria-label="Branch united link from midpoint"
+                  title="Click to branch a united link · Drag to connect both nodes to a target"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const world = screenToWorld(e.clientX, e.clientY);
+                    setLinkDrag({
+                      fromId: edge.from,
+                      pointerWorld: world,
+                      startClient: { x: e.clientX, y: e.clientY },
+                      branchFromEdgeId: edge.id,
+                      branchMidPoint: mid,
+                      moved: false,
+                      shiftKey: e.shiftKey,
+                      hoverTargetId: null,
+                      hoverTargetSide: null,
+                      hoverEdgeId: null,
+                      hoverEdgePoint: null,
+                    });
+                    containerRef.current?.setPointerCapture(e.pointerId);
+                  }}
+                  className="w-[26px] h-[26px] rounded-full bg-[#0A84FF] text-white border border-white/25 shadow-[0_4px_14px_rgba(10,132,255,0.45)] flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Floating "Unite & Link" pill when 2+ real nodes are selected together */}
+        {!lowDetail && !linkDrag && (() => {
+          const selNodes = selectedNodeIds
+            .map((id) => map.nodes[id])
+            .filter((n): n is MindNode => Boolean(n && !n.junction && !hiddenIds.has(n.id)));
+          if (selNodes.length < 2) return null;
+          let sumX = 0;
+          let maxY = -Infinity;
+          for (const n of selNodes) {
+            const p = displayPos[n.id] ?? n.position;
+            sumX += p.x + n.size.width / 2;
+            maxY = Math.max(maxY, p.y + n.size.height);
+          }
+          const cx = sumX / selNodes.length;
+          return (
+            <button
+              type="button"
+              data-testid="unite-selected-btn"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onUniteNodes(selNodes.map((n) => n.id));
+              }}
+              style={{
+                left: cx,
+                top: maxY + 34,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="absolute z-40 h-[32px] px-3.5 rounded-full bg-[#0A84FF] text-white border border-white/25 shadow-[0_6px_20px_rgba(10,132,255,0.45)] flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+            >
+              <GitMerge className="w-3.5 h-3.5" strokeWidth={2.3} />
+              <span>Unite &amp; Link ({selNodes.length})</span>
+            </button>
+          );
+        })()}
       </div>
 
       {/* Rubber-band box selection overlay */}
@@ -1165,6 +2254,18 @@ export function MindMapCanvas({
           />
         );
       })()}
+
+      {/* Shared hidden image file picker for direct on-canvas image node uploads */}
+      <input
+        ref={imageFileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          void handleImageFileSelected(file, imageUploadTargetRef.current);
+        }}
+      />
 
       {/* Gentle onboarding hint on completely blank single-node start */}
       {isSingleBlankNode && (

@@ -8,7 +8,8 @@ export type ConnectorStyle = 'bezier' | 'straight' | 'orthogonal';
 export type LayoutMode = 'manual' | 'tree-lr' | 'tree-td' | 'radial';
 export type PaletteId = 'studio' | 'ocean' | 'forest' | 'sunset' | 'mono';
 export type ThemeMode = 'dark' | 'light';
-export type ToolMode = 'select' | 'pan' | 'add' | 'link';
+export type ToolMode = 'select' | 'pan' | 'text' | 'add' | 'link';
+export type HandleSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface ChecklistItem {
   id: string;
@@ -61,6 +62,7 @@ export interface MindNode {
   size: Size;
   style: NodeStyleOverride;
   collapsed: boolean;
+  junction?: boolean;
 }
 
 export interface EdgeStyleOverride {
@@ -78,6 +80,8 @@ export interface MindEdge {
   kind: EdgeKind;
   order: number;
   label?: string;
+  fromSide?: HandleSide;
+  toSide?: HandleSide;
   style?: EdgeStyleOverride;
 }
 

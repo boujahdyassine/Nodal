@@ -15,7 +15,7 @@ export function OutlineStrip({ map, selectedNodeIds, onJumpToNode }: OutlineStri
     const items: Array<{ id: NodeId; label: string; collapsed: boolean; count: number; isRoot: boolean }> = [];
     for (const r of roots) {
       const rn = map.nodes[r];
-      if (!rn) continue;
+      if (!rn || rn.junction) continue;
       items.push({
         id: r,
         label: rn.content.title.trim() || 'Root',
@@ -26,7 +26,7 @@ export function OutlineStrip({ map, selectedNodeIds, onJumpToNode }: OutlineStri
       if (!rn.collapsed) {
         for (const c of getChildrenIds(map, r)) {
           const cn = map.nodes[c];
-          if (!cn) continue;
+          if (!cn || cn.junction) continue;
           items.push({
             id: c,
             label: cn.content.title.trim() || 'Branch',

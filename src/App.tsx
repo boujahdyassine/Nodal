@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addEdge,
   addNode,
+  branchFromEdge,
   cloneMap,
   copySubtrees,
   createDemoMap,
@@ -10,7 +11,9 @@ import {
   estimateNodeSize,
   getChildrenIds,
   getParentId,
+  joinEdgeWithNode,
   pasteClipboard,
+  uniteNodes,
 } from './core/graph';
 import { canRedo, canUndo, createHistory, recordSnapshot, redo, undo } from './core/commands';
 import {
@@ -29,6 +32,7 @@ import type {
   ClipboardData,
   EdgeId,
   EdgeKind,
+  HandleSide,
   LayoutMode,
   MindEdge,
   MindMap,
@@ -106,6 +110,7 @@ export default function App() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<EdgeId | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<NodeId | null>(null);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
+  const [newNodeKind, setNewNodeKind] = useState<NodeKind>('text');
   const [linkKind, setLinkKind] = useState<EdgeKind>('Hierarchy');
   const [inspectorSection, setInspectorSection] = useState<InspectorSection>(null);
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
@@ -123,6 +128,8 @@ export default function App() {
     () => maps.find((m) => m.id === activeMapId) ?? maps[0],
     [maps, activeMapId],
   );
+  const mapRef = useRef<MindMap>(map);
+  mapRef.current = map;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -169,7 +176,25 @@ export default function App() {
 
   const setActiveMapDirect = useCallback(
     (nextMap: MindMap) => {
+      mapRef.current = nextMap;
       setMaps((prev) => prev.map((m) => (m.id === activeMapId ? nextMap : m)));
+    },
+    [activeMapId],
+  );
+
+  // Synchronous mutation helper avoids React 19 batched-updater side-effect bugs
+  // and keeps back-to-back mutations (e.g. Tab = commit edit + add child) coherent.
+  const commitMap = useCallback(
+    <T,>(updater: (draft: MindMap) => T, recordUndo = true): T => {
+      const current = mapRef.current;
+      if (recordUndo) {
+        setHistory((h) => recordSnapshot(h, current));
+      }
+      const next = cloneMap(current);
+      const result = updater(next);
+      mapRef.current = next;
+      setMaps((prev) => prev.map((m) => (m.id === activeMapId ? next : m)));
+      return result;
     },
     [activeMapId],
   );
@@ -244,46 +269,94 @@ export default function App() {
   }, [history, map, setActiveMapDirect, showToast]);
 
   const handleCreateFreeNode = useCallback(
-    (worldPos: Point) => {
-      let createdId = '';
-      replaceActiveMap((draft) => {
-        const node = addNode(draft, { title: '', position: worldPos });
-        createdId = node.id;
+    (worldPos: Point, kindOverride?: NodeKind) => {
+      const kind = kindOverride ?? newNodeKind;
+      const createdId = commitMap((draft) => {
+        const defaultContent =
+          kind === 'checklist'
+            ? { checklist: [{ id: `ck_${Date.now()}`, text: '', done: false }] }
+            : kind === 'note'
+              ? { body: '' }
+              : kind === 'link'
+                ? { url: '' }
+                : kind === 'image'
+                  ? { imageUrl: '' }
+                  : undefined;
+        const node = addNode(draft, {
+          title: '',
+          kind,
+          position: worldPos,
+          content: defaultContent,
+        });
+        return node.id;
       });
-      if (createdId) {
-        setSelectedNodeIds([createdId]);
-        setSelectedEdgeId(null);
-        setEditingNodeId(createdId);
-        setToolMode('select');
-      }
+      setSelectedNodeIds([createdId]);
+      setSelectedEdgeId(null);
+      setEditingNodeId(createdId);
+      setToolMode('select');
     },
-    [replaceActiveMap],
+    [commitMap, newNodeKind],
   );
 
   const handleAddChild = useCallback(
-    (parentId: NodeId) => {
-      let createdId = '';
-      replaceActiveMap((draft) => {
+    (parentId: NodeId, side?: HandleSide) => {
+      const createdId = commitMap((draft) => {
         const parent = draft.nodes[parentId];
-        if (!parent) return;
+        if (!parent) return '';
         parent.collapsed = false;
         const siblings = getChildrenIds(draft, parentId);
-        const childPos =
-          draft.view.layoutMode === 'tree-td'
-            ? {
-                x: parent.position.x + siblings.length * 165,
-                y: parent.position.y + parent.size.height + draft.view.horizontalSpacing,
-              }
-            : {
-                x: parent.position.x + parent.size.width + draft.view.horizontalSpacing,
-                y: parent.position.y + siblings.length * 58,
-              };
-        const child = addNode(draft, { title: '', position: childPos });
-        addEdge(draft, parentId, child.id, 'Hierarchy');
-        if (draft.view.layoutMode !== 'manual') {
-          applyPositions(draft, computeLayout(draft, draft.view.layoutMode));
+        const effectiveSide: HandleSide =
+          side ?? (draft.view.layoutMode === 'tree-td' ? 'bottom' : 'right');
+        const gap = draft.view.horizontalSpacing || 64;
+        const vGap = draft.view.verticalSpacing || 72;
+        const defaultW = 148;
+        const defaultH = 44;
+
+        let childPos: Point;
+        let toSide: HandleSide;
+        if (effectiveSide === 'top') {
+          childPos = {
+            x: Math.round(parent.position.x + parent.size.width / 2 - defaultW / 2 + siblings.length * 165),
+            y: Math.round(parent.position.y - vGap - defaultH),
+          };
+          toSide = 'bottom';
+        } else if (effectiveSide === 'left') {
+          childPos = {
+            x: Math.round(parent.position.x - gap - defaultW),
+            y: Math.round(parent.position.y + parent.size.height / 2 - defaultH / 2 + siblings.length * 58),
+          };
+          toSide = 'right';
+        } else if (effectiveSide === 'bottom') {
+          childPos = {
+            x: Math.round(parent.position.x + parent.size.width / 2 - defaultW / 2 + siblings.length * 165),
+            y: Math.round(parent.position.y + parent.size.height + vGap),
+          };
+          toSide = 'top';
+        } else {
+          childPos = {
+            x: Math.round(parent.position.x + parent.size.width + gap),
+            y: Math.round(parent.position.y + parent.size.height / 2 - defaultH / 2 + siblings.length * 58),
+          };
+          toSide = 'left';
         }
-        createdId = child.id;
+
+        const child = addNode(draft, { title: '', kind: 'text', position: childPos });
+        addEdge(draft, parentId, child.id, 'Hierarchy', undefined, {
+          fromSide: effectiveSide,
+          toSide,
+        });
+
+        const matchesAutoLayout =
+          (draft.view.layoutMode === 'tree-td' && effectiveSide === 'bottom') ||
+          (draft.view.layoutMode === 'tree-lr' && effectiveSide === 'right');
+        if (draft.view.layoutMode !== 'manual') {
+          if (matchesAutoLayout) {
+            applyPositions(draft, computeLayout(draft, draft.view.layoutMode));
+          } else {
+            draft.view.layoutMode = 'manual';
+          }
+        }
+        return child.id;
       });
       if (createdId) {
         setSelectedNodeIds([createdId]);
@@ -291,30 +364,34 @@ export default function App() {
         setEditingNodeId(createdId);
       }
     },
-    [replaceActiveMap],
+    [commitMap],
   );
 
   const handleAddSibling = useCallback(
     (nodeId: NodeId) => {
-      const parentId = getParentId(map, nodeId);
+      const current = mapRef.current;
+      const parentId = getParentId(current, nodeId);
       if (parentId) {
         handleAddChild(parentId);
       } else {
-        const node = map.nodes[nodeId];
+        const node = current.nodes[nodeId];
         if (!node) return;
-        handleCreateFreeNode({ x: node.position.x, y: node.position.y + node.size.height + 36 });
+        handleCreateFreeNode({ x: node.position.x, y: node.position.y + node.size.height + 36 }, 'text');
       }
     },
-    [map, handleAddChild, handleCreateFreeNode],
+    [handleAddChild, handleCreateFreeNode],
   );
 
   const handleFinishEdit = useCallback(
     (nodeId: NodeId, newTitle: string) => {
-      setEditingNodeId(null);
-      replaceActiveMap((draft) => {
+      setEditingNodeId((curr) => (curr === nodeId ? null : curr));
+      const trimmed = newTitle.trim();
+      const existing = mapRef.current.nodes[nodeId];
+      if (!existing || existing.content.title === trimmed) return;
+      commitMap((draft) => {
         const node = draft.nodes[nodeId];
         if (!node) return;
-        node.content.title = newTitle.trim();
+        node.content.title = trimmed;
         node.size = estimateNodeSize(
           node.kind,
           node.content,
@@ -327,51 +404,198 @@ export default function App() {
         }
       });
     },
-    [replaceActiveMap],
+    [commitMap],
   );
 
   const handleCreateEdge = useCallback(
-    (from: NodeId, to: NodeId, kind: EdgeKind) => {
-      let toastMsg: string | null = null;
-      replaceActiveMap((draft) => {
-        const res = addEdge(draft, from, to, kind);
+    (from: NodeId, to: NodeId, kind: EdgeKind, sides?: { fromSide?: HandleSide; toSide?: HandleSide }) => {
+      const toastMsg = commitMap((draft): string | null => {
+        const res = addEdge(draft, from, to, kind, undefined, sides);
         if (res.ok) {
-          toastMsg = kind === 'CrossLink' ? 'Cross-link created' : 'Linked';
-          return;
+          return kind === 'CrossLink' ? 'Cross-link created' : 'Linked';
         }
         // Automatically connect as a CrossLink if the target already has a parent or would create a cycle
         if (
           kind === 'Hierarchy' &&
           (res.error.includes('already has a hierarchy parent') || res.error.includes('cannot form cycles'))
         ) {
-          const fallback = addEdge(draft, from, to, 'CrossLink');
+          const fallback = addEdge(draft, from, to, 'CrossLink', undefined, sides);
           if (fallback.ok) {
-            toastMsg = 'Linked as cross-link';
-            return;
+            return 'Linked as cross-link';
           }
-          toastMsg = fallback.error;
-          return;
+          return fallback.error;
         }
-        toastMsg = res.error;
+        return res.error;
       });
       if (toastMsg) {
         showToast(toastMsg);
       }
     },
-    [replaceActiveMap, showToast],
+    [commitMap, showToast],
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: EdgeId) => {
+      commitMap((draft) => {
+        delete draft.edges[edgeId];
+      });
+      setSelectedEdgeId((curr) => (curr === edgeId ? null : curr));
+      showToast('Link cut');
+    },
+    [commitMap, showToast],
+  );
+
+  const handleBranchEdge = useCallback(
+    (edgeId: EdgeId, targetNodeId?: NodeId, midPoint?: Point) => {
+      const res = commitMap((draft) => branchFromEdge(draft, edgeId, { targetNodeId, midPoint }));
+      if (!res) return;
+      setSelectedEdgeId(null);
+      setSelectedNodeIds([res.targetId]);
+      if (res.createdNewNode) {
+        setEditingNodeId(res.targetId);
+      }
+      showToast(res.createdNewNode ? 'United link branched' : 'United link connected');
+    },
+    [commitMap, showToast],
+  );
+
+  const handleUniteNodes = useCallback(
+    (nodeIds: NodeId[]) => {
+      const res = commitMap((draft) => uniteNodes(draft, nodeIds));
+      if (!res) return;
+      setSelectedEdgeId(null);
+      setSelectedNodeIds([res.targetId]);
+      if (res.createdNewNode) {
+        setEditingNodeId(res.targetId);
+      }
+      showToast('United link created');
+    },
+    [commitMap, showToast],
+  );
+
+  const handleJoinEdge = useCallback(
+    (edgeId: EdgeId, sourceNodeId: NodeId, hitPoint: Point, fromSide?: HandleSide) => {
+      const res = commitMap((draft) => joinEdgeWithNode(draft, edgeId, sourceNodeId, { hitPoint, fromSide }));
+      if (!res) return;
+      setSelectedEdgeId(null);
+      setSelectedNodeIds([res.junctionId]);
+      showToast('Joined into united link');
+    },
+    [commitMap, showToast],
+  );
+
+  const handleToggleChecklistItem = useCallback(
+    (nodeId: NodeId, itemId: string) => {
+      commitMap((draft) => {
+        const node = draft.nodes[nodeId];
+        if (!node?.content.checklist) return;
+        node.content.checklist = node.content.checklist.map((it) =>
+          it.id === itemId ? { ...it, done: !it.done } : it,
+        );
+      });
+    },
+    [commitMap],
+  );
+
+  const handleAddChecklistItem = useCallback(
+    (nodeId: NodeId, afterItemId?: string): string => {
+      const newItemId = `ck_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      commitMap((draft) => {
+        const node = draft.nodes[nodeId];
+        if (!node) return;
+        const list = [...(node.content.checklist ?? [])];
+        const newItem = { id: newItemId, text: '', done: false };
+        if (afterItemId) {
+          const idx = list.findIndex((it) => it.id === afterItemId);
+          if (idx >= 0) list.splice(idx + 1, 0, newItem);
+          else list.push(newItem);
+        } else {
+          list.push(newItem);
+        }
+        node.content.checklist = list;
+        node.size = estimateNodeSize(
+          node.kind,
+          node.content,
+          node.style.paddingX ?? draft.view.nodePaddingX,
+          node.style.paddingY ?? draft.view.nodePaddingY,
+          node.style.fontSize ?? 14,
+        );
+      });
+      return newItemId;
+    },
+    [commitMap],
+  );
+
+  const handleUpdateChecklistItem = useCallback(
+    (nodeId: NodeId, itemId: string, text: string, recordUndo = false) => {
+      commitMap((draft) => {
+        const node = draft.nodes[nodeId];
+        if (!node?.content.checklist) return;
+        node.content.checklist = node.content.checklist.map((it) =>
+          it.id === itemId ? { ...it, text } : it,
+        );
+        node.size = estimateNodeSize(
+          node.kind,
+          node.content,
+          node.style.paddingX ?? draft.view.nodePaddingX,
+          node.style.paddingY ?? draft.view.nodePaddingY,
+          node.style.fontSize ?? 14,
+        );
+      }, recordUndo);
+    },
+    [commitMap],
+  );
+
+  const handleDeleteChecklistItem = useCallback(
+    (nodeId: NodeId, itemId: string) => {
+      commitMap((draft) => {
+        const node = draft.nodes[nodeId];
+        if (!node?.content.checklist) return;
+        node.content.checklist = node.content.checklist.filter((it) => it.id !== itemId);
+        node.size = estimateNodeSize(
+          node.kind,
+          node.content,
+          node.style.paddingX ?? draft.view.nodePaddingX,
+          node.style.paddingY ?? draft.view.nodePaddingY,
+          node.style.fontSize ?? 14,
+        );
+      });
+    },
+    [commitMap],
+  );
+
+  const handleUpdateNodeContent = useCallback(
+    (
+      nodeId: NodeId,
+      patch: Partial<{ title: string; body: string; url: string; imageUrl: string }>,
+    ) => {
+      commitMap((draft) => {
+        const node = draft.nodes[nodeId];
+        if (!node) return;
+        node.content = { ...node.content, ...patch };
+        node.size = estimateNodeSize(
+          node.kind,
+          node.content,
+          node.style.paddingX ?? draft.view.nodePaddingX,
+          node.style.paddingY ?? draft.view.nodePaddingY,
+          node.style.fontSize ?? 14,
+        );
+      });
+    },
+    [commitMap],
   );
 
   const handleDeleteSelection = useCallback(() => {
     if (selectedEdgeId) {
-      replaceActiveMap((draft) => {
+      commitMap((draft) => {
         delete draft.edges[selectedEdgeId];
       });
       setSelectedEdgeId(null);
       return;
     }
     if (selectedNodeIds.length === 0) return;
-    replaceActiveMap((draft) => {
-      const toRemove = new Set(selectedNodeIds);
+    const toRemove = new Set(selectedNodeIds);
+    commitMap((draft) => {
       for (const id of toRemove) delete draft.nodes[id];
       for (const [eid, e] of Object.entries(draft.edges)) {
         if (toRemove.has(e.from) || toRemove.has(e.to)) {
@@ -379,36 +603,29 @@ export default function App() {
         }
       }
     });
+    setEditingNodeId((curr) => (curr && toRemove.has(curr) ? null : curr));
     setSelectedNodeIds([]);
-  }, [selectedEdgeId, selectedNodeIds, replaceActiveMap]);
+  }, [selectedEdgeId, selectedNodeIds, commitMap]);
 
   const handleCopy = useCallback(() => {
     if (selectedNodeIds.length === 0) return;
-    setClipboard(copySubtrees(map, selectedNodeIds));
+    setClipboard(copySubtrees(mapRef.current, selectedNodeIds));
     showToast(`Copied ${selectedNodeIds.length} node${selectedNodeIds.length > 1 ? 's' : ''}`);
-  }, [map, selectedNodeIds, showToast]);
+  }, [selectedNodeIds, showToast]);
 
   const handlePaste = useCallback(() => {
     if (!clipboard || clipboard.nodes.length === 0) return;
-    let newRoots: NodeId[] = [];
-    replaceActiveMap((draft) => {
-      const res = pasteClipboard(draft, clipboard, { x: 48, y: 48 });
-      newRoots = res.newRootIds;
-    });
+    const newRoots = commitMap((draft) => pasteClipboard(draft, clipboard, { x: 48, y: 48 }).newRootIds);
     if (newRoots.length > 0) setSelectedNodeIds(newRoots);
     showToast('Pasted');
-  }, [clipboard, replaceActiveMap, showToast]);
+  }, [clipboard, commitMap, showToast]);
 
   const handleDuplicate = useCallback(() => {
     if (selectedNodeIds.length === 0) return;
-    const clip = copySubtrees(map, selectedNodeIds);
-    let newRoots: NodeId[] = [];
-    replaceActiveMap((draft) => {
-      const res = pasteClipboard(draft, clip, { x: 44, y: 52 });
-      newRoots = res.newRootIds;
-    });
+    const clip = copySubtrees(mapRef.current, selectedNodeIds);
+    const newRoots = commitMap((draft) => pasteClipboard(draft, clip, { x: 44, y: 52 }).newRootIds);
     if (newRoots.length > 0) setSelectedNodeIds(newRoots);
-  }, [map, selectedNodeIds, replaceActiveMap]);
+  }, [selectedNodeIds, commitMap]);
 
   const handleApplyLayout = useCallback(
     (mode: LayoutMode) => {
@@ -655,12 +872,18 @@ export default function App() {
         handleAddSibling(selectedNodeIds[0]);
         return;
       }
+      if (e.key === 'F2' && selectedNodeIds.length === 1) {
+        e.preventDefault();
+        setEditingNodeId(selectedNodeIds[0]);
+        return;
+      }
       if (e.key.toLowerCase() === 'f') {
         handleFitView();
         return;
       }
       if (e.key.toLowerCase() === 'v') setToolMode('select');
       if (e.key.toLowerCase() === 'h') setToolMode('pan');
+      if (e.key.toLowerCase() === 't') setToolMode('text');
       if (e.key.toLowerCase() === 'a') setToolMode('add');
       if (e.key.toLowerCase() === 'l') setToolMode('link');
     };
@@ -747,15 +970,15 @@ export default function App() {
         onCreateFreeNode={handleCreateFreeNode}
         onAddChild={handleAddChild}
         onCreateEdge={handleCreateEdge}
-        onToggleChecklistItem={(nodeId, itemId) => {
-          replaceActiveMap((draft) => {
-            const node = draft.nodes[nodeId];
-            if (!node?.content.checklist) return;
-            node.content.checklist = node.content.checklist.map((it) =>
-              it.id === itemId ? { ...it, done: !it.done } : it,
-            );
-          });
-        }}
+        onDeleteEdge={handleDeleteEdge}
+        onBranchEdge={handleBranchEdge}
+        onJoinEdge={handleJoinEdge}
+        onUniteNodes={handleUniteNodes}
+        onToggleChecklistItem={handleToggleChecklistItem}
+        onAddChecklistItem={handleAddChecklistItem}
+        onUpdateChecklistItem={handleUpdateChecklistItem}
+        onDeleteChecklistItem={handleDeleteChecklistItem}
+        onUpdateNodeContent={handleUpdateNodeContent}
       />
 
       <TopBar
@@ -779,9 +1002,11 @@ export default function App() {
 
       <LeftRail
         toolMode={toolMode}
+        newNodeKind={newNodeKind}
         inspectorSection={inspectorSection}
         theme={map.view.theme}
         onSelectTool={(t) => setToolMode(t)}
+        onSelectNewNodeKind={setNewNodeKind}
         onToggleInspector={(section) => {
           const next = inspectorSection === section ? null : section;
           setInspectorSection(next);
@@ -834,7 +1059,7 @@ export default function App() {
               if (patch.kind) {
                 node.kind = patch.kind;
                 if (patch.kind === 'checklist' && !node.content.checklist?.length) {
-                  node.content.checklist = [{ id: `ck_${Date.now()}`, text: 'First item', done: false }];
+                  node.content.checklist = [{ id: `ck_${Date.now()}`, text: '', done: false }];
                 }
               }
               if ('color' in patch) node.style.color = patch.color;

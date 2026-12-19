@@ -13,6 +13,7 @@ const GROUPS = [
       { keys: ['Tab'], desc: 'Add child node' },
       { keys: ['Enter'], desc: 'Add sibling / confirm edit' },
       { keys: ['Double-Click'], desc: 'Edit node or add free node' },
+      { keys: ['F2'], desc: 'Edit selected node text' },
       { keys: ['Delete'], desc: 'Delete selected nodes or edge' },
       { keys: ['Ctrl', 'Z'], desc: 'Undo' },
       { keys: ['Ctrl', 'Y'], desc: 'Redo' },
@@ -37,7 +38,8 @@ const GROUPS = [
     items: [
       { keys: ['V'], desc: 'Select tool' },
       { keys: ['H'], desc: 'Pan tool' },
-      { keys: ['A'], desc: 'Add node tool' },
+      { keys: ['T'], desc: 'Text / Edit node tool' },
+      { keys: ['A'], desc: 'Add node tool (choose type)' },
       { keys: ['L'], desc: 'Link tool' },
       { keys: ['Shift', 'Drag Handle'], desc: 'Create cross-link' },
     ],

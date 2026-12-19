@@ -11,8 +11,10 @@ import {
   Copy,
   Plus,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
+import { readImageFileAsDataUrl } from '../canvas/readImageFile';
 import type { AlignMode, DistributeMode } from '../../core/layout';
 import { PALETTES, SWATCH_COLORS } from '../../core/theme';
 import type {
@@ -408,15 +410,35 @@ export function InspectorPanel({
                 )}
 
                 {primaryNode.kind === 'image' && (
-                  <div className="space-y-1.5">
-                    <label className="text-[12px] font-medium text-[var(--text-secondary)]">Image URL</label>
+                  <div className="space-y-2">
+                    <label className="text-[12px] font-medium text-[var(--text-secondary)]">Image</label>
                     <input
                       type="url"
-                      value={primaryNode.content.imageUrl ?? ''}
-                      placeholder="https://..."
+                      value={primaryNode.content.imageUrl?.startsWith('data:') ? '' : primaryNode.content.imageUrl ?? ''}
+                      placeholder={primaryNode.content.imageUrl?.startsWith('data:') ? 'Uploaded local image' : 'https://...'}
                       onChange={(e) => onUpdateNodeContent(primaryNode.id, { imageUrl: e.target.value })}
                       className="w-full h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[12.5px] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--accent)]"
                     />
+                    <label className="w-full h-8 rounded-lg bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload image file</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const dataUrl = await readImageFileAsDataUrl(file);
+                            onUpdateNodeContent(primaryNode.id, { imageUrl: dataUrl });
+                          } catch {
+                            // Ignore unreadable/non-image files
+                          }
+                        }}
+                      />
+                    </label>
                   </div>
                 )}
 
