@@ -19,15 +19,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22 (required by Vite 8)
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
 
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
@@ -35,34 +33,37 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
       - name: Run unit tests
         run: npm test
 
-      - name: Build frontend bundle
-        run: npm run build
+      - name: Run TypeScript typecheck
+        run: npm run lint
+
+      - name: Generate Windows-compliant app icons with Tauri CLI
+        run: npx --yes @tauri-apps/cli@2 icon src-tauri/app-icon.png
 
       - name: Build Windows desktop installers (Rust + Tauri v2)
-        run: npx --yes @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis,msi
 
       - name: Upload Windows NSIS installer (.exe)
         uses: actions/upload-artifact@v4
         with:
           name: Nodal-Windows-Installer-exe
-          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-          if-no-files-found: warn
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
 
       - name: Upload Windows standalone executable (nodal.exe)
         uses: actions/upload-artifact@v4
         with:
           name: Nodal-Windows-Portable-exe
-          path: src-tauri/target/x86_64-pc-windows-msvc/release/nodal.exe
-          if-no-files-found: warn
+          path: src-tauri/target/release/nodal.exe
+          if-no-files-found: error
 
       - name: Upload Windows MSI installer (.msi)
         uses: actions/upload-artifact@v4
         with:
           name: Nodal-Windows-msi
-          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+          path: src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: warn
