@@ -1,0 +1,68 @@
+name: Build Windows Desktop App (.exe)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows 10/11 (.exe & .msi)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build frontend bundle
+        run: npm run build
+
+      - name: Build Windows desktop installers (Rust + Tauri v2)
+        run: npx --yes @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc
+
+      - name: Upload Windows NSIS installer (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nodal-Windows-Installer-exe
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: warn
+
+      - name: Upload Windows standalone executable (nodal.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nodal-Windows-Portable-exe
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/nodal.exe
+          if-no-files-found: warn
+
+      - name: Upload Windows MSI installer (.msi)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nodal-Windows-msi
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+          if-no-files-found: warn

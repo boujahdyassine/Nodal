@@ -1,0 +1,6 @@
+{
+  "name": "Nodal",
+  "description": "Visual mind map and free-form node graph canvas with depth colors, smooth curved connectors, auto-layout, and floating glass controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

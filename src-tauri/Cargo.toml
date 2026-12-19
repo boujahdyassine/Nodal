@@ -1,0 +1,18 @@
+[package]
+name = "nodal"
+version = "0.1.0"
+description = "Nodal — Visual Mind Map & Node Graph Studio"
+authors = ["Nodal Contributors"]
+edition = "2021"
+
+[lib]
+name = "nodal_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
