@@ -17,6 +17,7 @@ import {
   uniteNodes,
 } from './graph';
 import { createHistory, recordSnapshot, redo, undo } from './commands';
+import { buildUiSpringEasing, computePointerPull, criticallyDampedSpringValue } from './uiMotion';
 import {
   alignNodes,
   computeSmartGuides,
@@ -373,4 +374,28 @@ test('getNearestEdgeSide detects approached side anywhere along an edge and stay
   assert.equal(getNearestEdgeSide(0.45, 0.06), 'top');
   assert.equal(getNearestEdgeSide(0.55, 0.94), 'bottom');
   assert.equal(getNearestEdgeSide(0.5, 0.5), null);
+});
+
+test('criticallyDampedSpringValue settles smoothly from 0 to 1 without overshoot', () => {
+  assert.equal(criticallyDampedSpringValue(0), 0);
+  assert.equal(criticallyDampedSpringValue(1), 1);
+  let prev = 0;
+  for (let i = 1; i <= 20; i += 1) {
+    const val = criticallyDampedSpringValue(i / 20);
+    assert.ok(val >= prev && val <= 1);
+    prev = val;
+  }
+  const easing = buildUiSpringEasing(12);
+  assert.ok(easing.startsWith('linear(0, '));
+  assert.ok(easing.endsWith(', 1)'));
+});
+
+test('computePointerPull bounds magnetic button translation within maxPull', () => {
+  const box = { left: 100, top: 50, width: 80, height: 36 };
+  const center = computePointerPull(box, 140, 68, 2);
+  assert.equal(center.dx, 0);
+  assert.equal(center.dy, 0);
+  const corner = computePointerPull(box, 180, 86, 2);
+  assert.ok(Math.hypot(corner.dx, corner.dy) <= 2.02);
+  assert.ok(corner.dx > 0 && corner.dy > 0);
 });

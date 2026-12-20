@@ -26,6 +26,7 @@ interface TopBarProps {
   onExportPng: () => void;
   onExportMarkdown: () => void;
   onImportFile: () => void;
+  windowControlsVisible?: boolean;
 }
 
 export function TopBar({
@@ -41,6 +42,7 @@ export function TopBar({
   onExportPng,
   onExportMarkdown,
   onImportFile,
+  windowControlsVisible = false,
 }: TopBarProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
@@ -68,8 +70,15 @@ export function TopBar({
         setExportOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportOpen(false);
+    };
     window.addEventListener('mousedown', onOutside);
-    return () => window.removeEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [exportOpen]);
 
   const commitTitle = () => {
@@ -84,19 +93,19 @@ export function TopBar({
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[56px] px-3 sm:px-4 flex items-center justify-between gap-4">
-      {/* Left breadcrumb pill */}
-      <div className="pointer-events-auto glass-bar h-[42px] pl-1.5 pr-3.5 rounded-full flex items-center gap-1.5 min-w-0 max-w-[360px]">
+      {/* Left breadcrumb surface (Recordly Home / Title style) */}
+      <div className="pointer-events-auto glass-bar squircle-bar h-[38px] pl-1 pr-3 rounded-[12px] flex items-center gap-1 min-w-0 max-w-[360px]">
         <IconButton
           size="sm"
           label="Maps & Templates"
           onClick={onOpenHome}
           showTooltip={false}
-          className="rounded-full"
+          className="rounded-[9px]"
         >
-          <Home className="w-[16px] h-[16px]" strokeWidth={1.7} />
+          <Home className="w-[15px] h-[15px]" strokeWidth={1.75} />
         </IconButton>
-        <span className="text-[12px] text-[var(--text-muted)] shrink-0">Home</span>
-        <span className="text-[12px] text-[var(--text-muted)] shrink-0">/</span>
+        <span className="text-[12.5px] text-[var(--text-muted)] shrink-0">Home</span>
+        <span className="text-[12px] text-[var(--text-muted)]/70 shrink-0 mx-0.5">/</span>
         {editing ? (
           <input
             ref={inputRef}
@@ -112,122 +121,178 @@ export function TopBar({
                 setEditing(false);
               }
             }}
-            className="bg-[var(--bg-input)] text-[13px] font-display font-medium text-[var(--text-primary)] px-2 py-0.5 rounded-md outline-none ring-1 ring-[var(--accent)] min-w-[100px] max-w-[200px]"
+            className="recordly-field text-[12.5px] font-display font-medium px-2 py-0.5 rounded-[7px] min-w-[100px] max-w-[200px]"
           />
         ) : (
           <button
             type="button"
             onClick={() => setEditing(true)}
             title="Click to rename map"
-            className="text-[13px] font-display font-medium text-[var(--text-primary)] truncate hover:text-[var(--accent)] transition-colors cursor-pointer"
+            className="text-[12.5px] font-display font-medium text-[var(--text-primary)] truncate hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
+            style={{ transition: 'color var(--ui-feedback)' }}
           >
             {title}
           </button>
         )}
       </div>
 
-      {/* Right actions */}
-      <div className="pointer-events-auto flex items-center gap-2 shrink-0">
-        <div className="glass-bar h-[42px] px-1 rounded-full flex items-center gap-0.5">
+      {/* Right actions — glide down smoothly when Zen auto-hiding window controls appear */}
+      <div
+        className={`pointer-events-auto flex items-center gap-2 shrink-0 ${
+          windowControlsVisible ? 'translate-y-[34px]' : 'translate-y-0'
+        }`}
+        style={{ transition: 'transform var(--ui-spring)' }}
+      >
+        <div className="glass-bar squircle-bar h-[38px] px-1 rounded-[12px] flex items-center gap-0.5">
           <IconButton
             size="sm"
             label="Undo (Ctrl+Z)"
             disabled={!canUndo}
             onClick={onUndo}
-            className="rounded-full"
+            className="rounded-[9px]"
           >
-            <Undo2 className="w-[15px] h-[15px]" strokeWidth={1.7} />
+            <Undo2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
           </IconButton>
           <IconButton
             size="sm"
             label="Redo (Ctrl+Y)"
             disabled={!canRedo}
             onClick={onRedo}
-            className="rounded-full"
+            className="rounded-[9px]"
           >
-            <Redo2 className="w-[15px] h-[15px]" strokeWidth={1.7} />
+            <Redo2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
           </IconButton>
         </div>
 
         <div className="relative" ref={menuRef}>
           <button
             type="button"
+            data-recordly-btn=""
             aria-expanded={exportOpen}
             aria-haspopup="menu"
             onClick={() => setExportOpen((o) => !o)}
-            className="h-[40px] px-4 rounded-full bg-[#0A84FF] hover:bg-[#3395FF] text-white text-[13px] font-medium flex items-center gap-1.5 shadow-[0_6px_18px_rgba(10,132,255,0.34)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            className="h-[36px] px-3.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[12.5px] font-medium flex items-center gap-1.5 shadow-[0_2px_10px_rgba(0,111,238,0.28)] active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
+            style={{
+              transition:
+                'background-color var(--ui-feedback), transform var(--ui-pointer), box-shadow var(--ui-feedback)',
+            }}
           >
-            <Download className="w-[14px] h-[14px]" strokeWidth={2.1} />
+            <Download className="w-[13.5px] h-[13.5px]" strokeWidth={2.1} />
             <span>Export</span>
-            <ChevronDown className="w-[13px] h-[13px] opacity-80" strokeWidth={2} />
+            <ChevronDown
+              className={`w-[13px] h-[13px] opacity-85 ${exportOpen ? 'rotate-180' : ''}`}
+              strokeWidth={2}
+              style={{ transition: 'rotate var(--ui-spring)' }}
+            />
           </button>
 
+          {/* Recordly-style floating Export popover card */}
           {exportOpen && (
             <div
               role="menu"
-              className="glass-panel absolute right-0 top-[48px] w-[224px] p-1.5 rounded-[18px] z-50"
+              className="glass-panel squircle-card motion-enter absolute right-0 top-[46px] w-[264px] rounded-[20px] z-50 overflow-hidden"
             >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onExportJson();
-                }}
-                className="w-full px-3 py-2 rounded-[12px] flex items-center gap-2.5 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-              >
-                <FileJson className="w-4 h-4 text-[var(--accent)]" />
-                <span>Save Map (.mmap)</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onImportFile();
-                }}
-                className="w-full px-3 py-2 rounded-[12px] flex items-center gap-2.5 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-              >
-                <Upload className="w-4 h-4 text-[var(--text-secondary)]" />
-                <span>Open .mmap / Markdown</span>
-              </button>
-              <div className="h-px bg-[var(--border-hairline)] my-1.5 mx-2" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onExportSvg();
-                }}
-                className="w-full px-3 py-2 rounded-[12px] flex items-center gap-2.5 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-              >
-                <FileCode2 className="w-4 h-4 text-[var(--text-secondary)]" />
-                <span>Export Vector SVG</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onExportPng();
-                }}
-                className="w-full px-3 py-2 rounded-[12px] flex items-center gap-2.5 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-[var(--text-secondary)]" />
-                <span>Export PNG Image</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setExportOpen(false);
-                  onExportMarkdown();
-                }}
-                className="w-full px-3 py-2 rounded-[12px] flex items-center gap-2.5 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-              >
-                <FileText className="w-4 h-4 text-[var(--text-secondary)]" />
-                <span>Export Markdown Outline</span>
-              </button>
+              <div className="px-4 pt-3.5 pb-2.5 border-b border-[var(--border-hairline)]">
+                <div className="font-display text-[13.5px] font-semibold text-[var(--text-primary)]">
+                  Export Map
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                  {title}
+                </div>
+              </div>
+
+              <div className="p-1.5 space-y-0.5">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportSvg();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-[10px] flex items-center gap-2.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ transition: 'background-color var(--ui-feedback)' }}
+                >
+                  <FileCode2 className="w-4 h-4 text-[var(--text-secondary)] shrink-0" strokeWidth={1.75} />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)] leading-tight">
+                      Vector SVG
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Scalable sharp graphics</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportPng();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-[10px] flex items-center gap-2.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ transition: 'background-color var(--ui-feedback)' }}
+                >
+                  <ImageIcon className="w-4 h-4 text-[var(--text-secondary)] shrink-0" strokeWidth={1.75} />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)] leading-tight">
+                      PNG Image
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">2× high-resolution raster</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportMarkdown();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-[10px] flex items-center gap-2.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ transition: 'background-color var(--ui-feedback)' }}
+                >
+                  <FileText className="w-4 h-4 text-[var(--text-secondary)] shrink-0" strokeWidth={1.75} />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)] leading-tight">
+                      Markdown Outline
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Nested text hierarchy</div>
+                  </div>
+                </button>
+
+                <div className="h-px bg-[var(--border-hairline)] my-1.5 mx-2" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onImportFile();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-[10px] flex items-center gap-2.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ transition: 'background-color var(--ui-feedback)' }}
+                >
+                  <Upload className="w-4 h-4 text-[var(--text-secondary)] shrink-0" strokeWidth={1.75} />
+                  <span className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                    Open .mmap / Markdown
+                  </span>
+                </button>
+              </div>
+
+              <div className="p-3 pt-2.5 border-t border-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportOpen(false);
+                    onExportJson();
+                  }}
+                  className="w-full h-[34px] rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[12.5px] font-medium flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
+                  style={{
+                    transition: 'background-color var(--ui-feedback), transform var(--ui-pointer)',
+                  }}
+                >
+                  <FileJson className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>Save Map (.mmap)</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

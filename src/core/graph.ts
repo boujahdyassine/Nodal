@@ -769,7 +769,7 @@ export function createShaderGraphTemplate(theme: 'dark' | 'light' = 'dark'): Min
   const output = addNode(map, {
     title: 'Surface Output',
     position: { x: 390, y: -40 },
-    style: { color: '#0A84FF' },
+    style: { color: '#006FEE' },
   });
   const rough = addNode(map, { title: 'Roughness Input', position: { x: -130, y: 80 } });
 

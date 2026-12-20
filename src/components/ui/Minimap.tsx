@@ -51,7 +51,7 @@ export function Minimap({ map, onCameraChange }: MinimapProps) {
 
   return (
     <div
-      className="glass-bar fixed right-4 bottom-4 z-30 rounded-[16px] overflow-hidden hidden sm:block"
+      className="glass-bar squircle-card fixed right-4 bottom-4 z-30 rounded-[16px] overflow-hidden hidden sm:block"
       style={{ width: w, height: h }}
       aria-label="Canvas minimap"
     >
@@ -107,8 +107,8 @@ export function Minimap({ map, onCameraChange }: MinimapProps) {
           width={Math.max(8, vpW)}
           height={Math.max(8, vpH)}
           rx={3}
-          fill="rgba(10,132,255,0.12)"
-          stroke="#0A84FF"
+          fill="rgba(0,111,238,0.12)"
+          stroke="#006FEE"
           strokeWidth={1.2}
         />
       </svg>

@@ -1046,7 +1046,7 @@ export function MindMapCanvas({
               markerHeight="6.5"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0A84FF" />
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#006FEE" />
             </marker>
           </defs>
 
@@ -1097,7 +1097,7 @@ export function MindMapCanvas({
                   <path
                     d={d}
                     fill="none"
-                    stroke="#0A84FF"
+                    stroke="#006FEE"
                     strokeOpacity={linkDrag?.hoverEdgeId === edge.id ? 0.42 : isSelected ? 0.36 : 0.22}
                     strokeWidth={linkDrag?.hoverEdgeId === edge.id ? thickness + 7.5 : thickness + 6}
                     strokeLinecap="round"
@@ -1106,7 +1106,7 @@ export function MindMapCanvas({
                 <path
                   d={d}
                   fill="none"
-                  stroke={isSelected ? '#0A84FF' : color}
+                  stroke={isSelected ? '#006FEE' : color}
                   strokeWidth={isSelected ? thickness + 0.6 : thickness}
                   strokeLinecap="round"
                   strokeDasharray={(!(from.junction || to.junction) && isCross) || edge.style?.dashed ? '6 5' : undefined}
@@ -1162,12 +1162,12 @@ export function MindMapCanvas({
             return (
               <g>
                 {linkDrag.branchMidPoint && (
-                  <circle cx={sx} cy={sy} r={6} fill="#0A84FF" opacity={0.95} />
+                  <circle cx={sx} cy={sy} r={6} fill="#006FEE" opacity={0.95} />
                 )}
                 <path
                   d={d}
                   fill="none"
-                  stroke="#0A84FF"
+                  stroke="#006FEE"
                   strokeOpacity={0.25}
                   strokeWidth={7}
                   strokeLinecap="round"
@@ -1175,7 +1175,7 @@ export function MindMapCanvas({
                 <path
                   d={d}
                   fill="none"
-                  stroke="#0A84FF"
+                  stroke="#006FEE"
                   strokeWidth={2.2}
                   strokeDasharray={!linkDrag.branchMidPoint && !edgeSnapPoint && (linkDrag.shiftKey || linkKind === 'CrossLink') ? '6 5' : undefined}
                   strokeLinecap="round"
@@ -1186,12 +1186,12 @@ export function MindMapCanvas({
                     cx={tx}
                     cy={ty}
                     r={edgeSnapPoint ? 10 : 8}
-                    fill={edgeSnapPoint ? 'rgba(10,132,255,0.26)' : 'rgba(10,132,255,0.2)'}
-                    stroke="#0A84FF"
+                    fill={edgeSnapPoint ? 'rgba(0,111,238,0.26)' : 'rgba(0,111,238,0.2)'}
+                    stroke="#006FEE"
                     strokeWidth={2}
                   />
                 )}
-                <circle cx={tx} cy={ty} r={edgeSnapPoint ? 5.5 : 4.5} fill="#0A84FF" />
+                <circle cx={tx} cy={ty} r={edgeSnapPoint ? 5.5 : 4.5} fill="#006FEE" />
               </g>
             );
           })()}
@@ -1216,13 +1216,13 @@ export function MindMapCanvas({
                     y1={g.position}
                     x2={g.to}
                     y2={g.position}
-                    stroke="#0A84FF"
+                    stroke="#006FEE"
                     strokeOpacity={0.9}
                     strokeWidth={sw}
                     strokeDasharray={dash}
                   />
-                  <circle cx={g.from} cy={g.position} r={r} fill="#0A84FF" />
-                  <circle cx={g.to} cy={g.position} r={r} fill="#0A84FF" />
+                  <circle cx={g.from} cy={g.position} r={r} fill="#006FEE" />
+                  <circle cx={g.to} cy={g.position} r={r} fill="#006FEE" />
                 </g>
               ) : (
                 <g key={`sg-${i}`}>
@@ -1231,13 +1231,13 @@ export function MindMapCanvas({
                     y1={g.from}
                     x2={g.position}
                     y2={g.to}
-                    stroke="#0A84FF"
+                    stroke="#006FEE"
                     strokeOpacity={0.9}
                     strokeWidth={sw}
                     strokeDasharray={dash}
                   />
-                  <circle cx={g.position} cy={g.from} r={r} fill="#0A84FF" />
-                  <circle cx={g.position} cy={g.to} r={r} fill="#0A84FF" />
+                  <circle cx={g.position} cy={g.from} r={r} fill="#006FEE" />
+                  <circle cx={g.position} cy={g.to} r={r} fill="#006FEE" />
                 </g>
               );
             })}
@@ -1295,15 +1295,15 @@ export function MindMapCanvas({
                   height: node.size.height,
                   boxShadow:
                     isDropTarget || isSelected
-                      ? '0 0 0 3px rgba(10,132,255,0.35), 0 4px 12px rgba(10,132,255,0.4)'
+                      ? '0 0 0 3px rgba(0,111,238,0.35), 0 4px 12px rgba(0,111,238,0.4)'
                       : isHovered
-                        ? '0 0 0 4px rgba(10,132,255,0.24)'
+                        ? '0 0 0 4px rgba(0,111,238,0.24)'
                         : '0 2px 8px rgba(0,0,0,0.4)',
                 }}
                 onPointerDown={(e) => handleNodePointerDown(e, node)}
                 onMouseEnter={() => setHoveredNodeId(node.id)}
                 onMouseLeave={() => setHoveredNodeId(null)}
-                className="group absolute left-0 top-0 rounded-full bg-[#0A84FF] border-2 border-[var(--bg-canvas)] cursor-grab active:cursor-grabbing z-20 animate-node-in"
+                className="group absolute left-0 top-0 rounded-full bg-[#006FEE] border-2 border-[var(--bg-canvas)] cursor-grab active:cursor-grabbing z-20 animate-node-in"
               >
                 {(isHovered || isSelected || toolMode === 'link') && (
                   <button
@@ -1321,7 +1321,7 @@ export function MindMapCanvas({
                         ? { right: -22, top: '50%', transform: 'translateY(-50%)' }
                         : { bottom: -22, left: '50%', transform: 'translateX(-50%)' }
                     }
-                    className="absolute w-[18px] h-[18px] rounded-full bg-[#0A84FF] text-white border border-white/30 flex items-center justify-center shadow-[0_2px_8px_rgba(10,132,255,0.5)] hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
+                    className="absolute w-[18px] h-[18px] rounded-full bg-[#006FEE] text-white border border-white/30 flex items-center justify-center shadow-[0_2px_8px_rgba(0,111,238,0.5)] hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
                   >
                     <Plus className="w-3 h-3" strokeWidth={2.8} />
                   </button>
@@ -1341,14 +1341,14 @@ export function MindMapCanvas({
                 minHeight: node.size.height,
                 borderRadius: radius,
                 backgroundColor: bg,
-                borderColor: isDropTarget || isSelected ? '#0A84FF' : hexWithAlpha(border, isHovered ? 0.92 : 0.56),
+                borderColor: isDropTarget || isSelected ? '#006FEE' : hexWithAlpha(border, isHovered ? 0.92 : 0.56),
                 color: textColor,
                 boxShadow: minimalDetail
                   ? undefined
                   : isDropTarget
-                    ? `0 0 0 2.5px #0A84FF, 0 0 0 9px rgba(10,132,255,0.32), 0 12px 28px rgba(0,0,0,0.34)`
+                    ? `0 0 0 2.5px #006FEE, 0 0 0 9px rgba(0,111,238,0.32), 0 12px 28px rgba(0,0,0,0.34)`
                     : isSelected
-                      ? `0 0 0 2px #0A84FF, 0 0 0 6px var(--accent-glow), 0 12px 28px rgba(0,0,0,0.34)`
+                      ? `0 0 0 2px #006FEE, 0 0 0 6px var(--accent-glow), 0 12px 28px rgba(0,0,0,0.34)`
                       : isHovered && !lowDetail
                         ? `0 0 0 1px ${hexWithAlpha(border, 0.35)}, 0 10px 26px rgba(0,0,0,0.32)`
                         : undefined,
@@ -1483,8 +1483,8 @@ export function MindMapCanvas({
                               }}
                               className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                                 item.done
-                                  ? 'bg-[#0A84FF] border-[#0A84FF] text-white'
-                                  : 'border-current/45 hover:border-[#0A84FF]'
+                                  ? 'bg-[#006FEE] border-[#006FEE] text-white'
+                                  : 'border-current/45 hover:border-[#006FEE]'
                               }`}
                             >
                               {item.done && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
@@ -1539,7 +1539,7 @@ export function MindMapCanvas({
                                     deleteIfEmpty: true,
                                   });
                                 }}
-                                className="flex-1 min-w-0 bg-black/18 border border-[#0A84FF]/60 rounded-[4px] px-1 py-0.5 text-[11.5px] leading-tight outline-none"
+                                className="flex-1 min-w-0 bg-black/18 border border-[#006FEE]/60 rounded-[4px] px-1 py-0.5 text-[11.5px] leading-tight outline-none"
                                 style={{ color: textColor }}
                               />
                             ) : (
@@ -1656,7 +1656,7 @@ export function MindMapCanvas({
                             }
                             commitUrl(editingLinkValue);
                           }}
-                          className="w-full h-7 px-2 rounded-[6px] bg-black/22 border border-[#0A84FF]/70 text-[11.5px] outline-none"
+                          className="w-full h-7 px-2 rounded-[6px] bg-black/22 border border-[#006FEE]/70 text-[11.5px] outline-none"
                           style={{ color: textColor }}
                         />
                       );
@@ -1721,7 +1721,7 @@ export function MindMapCanvas({
                           setEditingLinkValue('');
                           setEditingLinkNodeId(node.id);
                         }}
-                        className="w-full h-7 rounded-[7px] border border-dashed border-current/30 hover:border-[#0A84FF] hover:bg-white/6 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium opacity-72 hover:opacity-100 transition-all cursor-pointer"
+                        className="w-full h-7 rounded-[7px] border border-dashed border-current/30 hover:border-[#006FEE] hover:bg-white/6 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium opacity-72 hover:opacity-100 transition-all cursor-pointer"
                       >
                         <Link2 className="w-3 h-3 shrink-0" />
                         <span>Add URL</span>
@@ -1784,7 +1784,7 @@ export function MindMapCanvas({
                                 }
                                 commitImgUrl(editingImageValue);
                               }}
-                              className="w-full h-7 px-2 rounded-[6px] bg-black/30 border border-[#0A84FF]/70 text-[11px] outline-none"
+                              className="w-full h-7 px-2 rounded-[6px] bg-black/30 border border-[#006FEE]/70 text-[11px] outline-none"
                               style={{ color: textColor }}
                             />
                             <button
@@ -1886,7 +1886,7 @@ export function MindMapCanvas({
                                   onSelectNodes([node.id], false);
                                   openImageFilePicker(node.id);
                                 }}
-                                className="h-6 px-2.5 rounded-md bg-[#0A84FF] text-white text-[10.5px] font-medium inline-flex items-center gap-1 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                                className="h-6 px-2.5 rounded-md bg-[#006FEE] text-white text-[10.5px] font-medium inline-flex items-center gap-1 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
                               >
                                 <Upload className="w-2.5 h-2.5" strokeWidth={2.4} />
                                 <span>Upload</span>
@@ -2029,7 +2029,7 @@ export function MindMapCanvas({
                               originAnchor: anchor,
                             });
                           }}
-                          className={`w-[22px] h-[22px] rounded-full bg-[#0A84FF] text-white flex items-center justify-center shadow-[0_3px_10px_rgba(10,132,255,0.52)] hover:scale-110 active:scale-95 transition-all duration-150 cursor-crosshair ${
+                          className={`w-[22px] h-[22px] rounded-full bg-[#006FEE] text-white flex items-center justify-center shadow-[0_3px_10px_rgba(0,111,238,0.52)] hover:scale-110 active:scale-95 transition-all duration-150 cursor-crosshair ${
                             showPorts ? 'opacity-100 scale-100' : 'opacity-0 scale-75 pointer-events-none'
                           }`}
                         >
@@ -2042,7 +2042,7 @@ export function MindMapCanvas({
                           aria-label={`Drag to link from ${side}`}
                           title={`Hover to move + here · Drag to link from ${side}`}
                           onPointerDown={(e) => startLinkFromHandle(e, node.id, { fromSide: side })}
-                          className={`w-[11px] h-[11px] rounded-full bg-[var(--bg-panel-solid)] border-2 border-[#0A84FF] transition-all duration-150 cursor-crosshair ${
+                          className={`w-[11px] h-[11px] rounded-full bg-[var(--bg-panel-solid)] border-2 border-[#006FEE] transition-all duration-150 cursor-crosshair ${
                             showPorts ? 'opacity-100' : 'opacity-0 pointer-events-none'
                           }`}
                         />
@@ -2093,7 +2093,7 @@ export function MindMapCanvas({
                     height={20}
                     rx={10}
                     fill={theme === 'dark' ? '#17171C' : '#FFFFFF'}
-                    stroke={isSelected ? '#0A84FF' : theme === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)'}
+                    stroke={isSelected ? '#006FEE' : theme === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)'}
                     strokeWidth={1}
                   />
                   <text
@@ -2190,7 +2190,7 @@ export function MindMapCanvas({
                     });
                     containerRef.current?.setPointerCapture(e.pointerId);
                   }}
-                  className="w-[26px] h-[26px] rounded-full bg-[#0A84FF] text-white border border-white/25 shadow-[0_4px_14px_rgba(10,132,255,0.45)] flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
+                  className="w-[26px] h-[26px] rounded-full bg-[#006FEE] text-white border border-white/25 shadow-[0_4px_14px_rgba(0,111,238,0.45)] flex items-center justify-center hover:scale-110 active:scale-95 transition-transform cursor-crosshair"
                 >
                   <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
                 </button>
@@ -2230,7 +2230,7 @@ export function MindMapCanvas({
                 top: maxY + 34,
                 transform: 'translate(-50%, -50%)',
               }}
-              className="absolute z-40 h-[32px] px-3.5 rounded-full bg-[#0A84FF] text-white border border-white/25 shadow-[0_6px_20px_rgba(10,132,255,0.45)] flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              className="absolute z-40 h-[32px] px-3.5 rounded-full bg-[#006FEE] text-white border border-white/25 shadow-[0_6px_20px_rgba(0,111,238,0.45)] flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap hover:brightness-110 active:scale-95 transition-all cursor-pointer"
             >
               <GitMerge className="w-3.5 h-3.5" strokeWidth={2.3} />
               <span>Unite &amp; Link ({selNodes.length})</span>
@@ -2249,7 +2249,7 @@ export function MindMapCanvas({
         return (
           <div
             aria-hidden="true"
-            className="absolute pointer-events-none rounded-[6px] border border-[#0A84FF] bg-[#0A84FF]/12"
+            className="absolute pointer-events-none rounded-[6px] border border-[#006FEE] bg-[#006FEE]/12"
             style={{ left, top, width, height }}
           />
         );

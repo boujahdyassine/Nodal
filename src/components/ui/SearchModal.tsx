@@ -47,7 +47,7 @@ export function SearchModal({ open, map, onClose, onJumpToNode }: SearchModalPro
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center pt-[14vh] px-4 bg-black/45 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-start justify-center pt-[14vh] px-4 bg-black/40 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Search nodes"
@@ -55,7 +55,7 @@ export function SearchModal({ open, map, onClose, onJumpToNode }: SearchModalPro
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-panel w-full max-w-[460px] rounded-[22px] overflow-hidden">
+      <div className="glass-panel squircle-panel motion-enter w-full max-w-[460px] rounded-[22px] overflow-hidden">
         <div className="flex items-center gap-3 px-4 h-[52px] border-b border-[var(--border-hairline)]">
           <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
           <input
@@ -112,9 +112,10 @@ export function SearchModal({ open, map, onClose, onJumpToNode }: SearchModalPro
                     onJumpToNode(node.id);
                     onClose();
                   }}
-                  className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                  className={`w-full px-3 py-2.5 rounded-[10px] flex items-center justify-between gap-3 text-left cursor-pointer ${
                     active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   }`}
+                  style={{ transition: 'background-color var(--ui-feedback)' }}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span

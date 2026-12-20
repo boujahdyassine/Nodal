@@ -544,7 +544,7 @@ export function exportToSvg(map: MindMap): string {
       const cx = node.position.x + node.size.width / 2;
       const cy = node.position.y + node.size.height / 2;
       nodeEls.push(
-        `<circle cx="${cx}" cy="${cy}" r="${node.size.width / 2 - 2}" fill="#0A84FF" stroke="${bg}" stroke-width="2.5"/>`,
+        `<circle cx="${cx}" cy="${cy}" r="${node.size.width / 2 - 2}" fill="#006FEE" stroke="${bg}" stroke-width="2.5"/>`,
       );
       continue;
     }

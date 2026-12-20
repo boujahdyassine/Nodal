@@ -118,28 +118,25 @@ export function InspectorPanel({
   return (
     <aside
       aria-label={heading}
-      className="glass-panel fixed left-[80px] top-[68px] bottom-[88px] w-[296px] max-w-[calc(100vw-96px)] rounded-[24px] z-35 flex flex-col overflow-hidden transition-all duration-200"
+      className="glass-panel squircle-panel motion-enter fixed left-[76px] top-[68px] bottom-[84px] w-[312px] max-w-[calc(100vw-92px)] rounded-[24px] z-35 flex flex-col overflow-hidden"
     >
-      {/* Header matching the calm Apple-style inspector */}
-      <div className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-[var(--border-hairline)] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)] truncate">
-            {heading}
-          </h2>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
+      {/* Header matching Recordly floating inspector card */}
+      <div className="h-[52px] px-5 flex items-center justify-between border-b border-[var(--border-hairline)] shrink-0">
+        <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)] truncate">
+          {heading}
+        </h2>
+        <div className="flex items-center gap-2.5 shrink-0">
           {section === 'style' && !selectedEdge && (
-            <button
-              type="button"
-              onClick={() => setAdvanced((v) => !v)}
-              className={`text-[11.5px] font-medium px-2 py-1 rounded-full transition-colors cursor-pointer ${
-                advanced
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Advanced
-            </button>
+            <label className="flex items-center gap-1.5 cursor-pointer select-none">
+              <span className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                Advanced
+              </span>
+              <PillToggle
+                checked={advanced}
+                onChange={setAdvanced}
+                ariaLabel="Toggle advanced controls"
+              />
+            </label>
           )}
           <IconButton size="sm" label="Close panel" onClick={onClose} showTooltip={false} className="rounded-full">
             <X className="w-4 h-4" />
@@ -147,7 +144,7 @@ export function InspectorPanel({
         </div>
       </div>
 
-      <div className="nodal-scroll flex-1 overflow-y-auto p-5 space-y-5">
+      <div key={`${section}-${selectedEdge?.id ?? (primaryNode ? primaryNode.id : 'map')}`} className="nodal-scroll motion-enter flex-1 overflow-y-auto p-5 space-y-5">
         {/* Selected Edge Editor */}
         {selectedEdge && (
           <>
@@ -160,7 +157,7 @@ export function InspectorPanel({
                 value={selectedEdge.label ?? ''}
                 placeholder="Optional label..."
                 onChange={(e) => onUpdateEdge(selectedEdge.id, { label: e.target.value })}
-                className="w-full h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[13px] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                className="recordly-field w-full h-9 px-3 rounded-[10px] text-[13px]"
               />
             </div>
 
@@ -250,7 +247,7 @@ export function InspectorPanel({
                     Color Override
                   </div>
                   <ColorSwatchGrid
-                    colors={SWATCH_COLORS.slice(0, 12)}
+                    colors={SWATCH_COLORS.slice(0, 15)}
                     value={primaryNode.style.color}
                     onChange={(color) => onUpdateSelectedNodes({ color })}
                   />
@@ -273,11 +270,12 @@ export function InspectorPanel({
                           key={p.id}
                           type="button"
                           onClick={() => onUpdateView({ palette: p.id as PaletteId })}
-                          className={`flex items-center justify-between px-3 py-2 rounded-xl border transition-all cursor-pointer ${
+                          className={`squircle-control flex items-center justify-between px-3 py-2 rounded-[10px] cursor-pointer ${
                             active
-                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--text-primary)]'
-                              : 'bg-[var(--bg-input)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_rgba(0,111,238,0.28)]'
+                              : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                           }`}
+                          style={{ transition: 'color var(--ui-feedback), background-color var(--ui-feedback)' }}
                         >
                           <span className="text-[12px] font-medium">{p.name}</span>
                           <span className="flex items-center gap-1">
@@ -335,16 +333,18 @@ export function InspectorPanel({
                   unit=" px"
                   onChange={(paddingX) => onUpdateSelectedNodes({ paddingX })}
                 />
-                {advanced && (
-                  <ThickSlider
-                    label="Vertical Padding"
-                    value={primaryNode.style.paddingY ?? map.view.nodePaddingY}
-                    min={6}
-                    max={26}
-                    unit=" px"
-                    onChange={(paddingY) => onUpdateSelectedNodes({ paddingY })}
-                  />
-                )}
+                <div className="motion-reveal" aria-hidden={!advanced}>
+                  <div className={advanced ? 'pt-1' : ''}>
+                    <ThickSlider
+                      label="Vertical Padding"
+                      value={primaryNode.style.paddingY ?? map.view.nodePaddingY}
+                      min={6}
+                      max={26}
+                      unit=" px"
+                      onChange={(paddingY) => onUpdateSelectedNodes({ paddingY })}
+                    />
+                  </div>
+                </div>
               </div>
             )}
 
@@ -547,11 +547,12 @@ export function InspectorPanel({
                       key={p.id}
                       type="button"
                       onClick={() => onUpdateView({ palette: p.id as PaletteId })}
-                      className={`flex items-center justify-between px-3 py-2 rounded-xl border transition-all cursor-pointer ${
+                      className={`squircle-control flex items-center justify-between px-3 py-2 rounded-[10px] cursor-pointer ${
                         active
-                          ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--text-primary)]'
-                          : 'bg-[var(--bg-input)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_rgba(0,111,238,0.28)]'
+                          : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                       }`}
+                      style={{ transition: 'color var(--ui-feedback), background-color var(--ui-feedback)' }}
                     >
                       <span className="text-[12px] font-medium">{p.name}</span>
                       <span className="flex items-center gap-1">
@@ -599,8 +600,8 @@ export function InspectorPanel({
               unit=" px"
               onChange={(nodeCornerRadius) => onUpdateView({ nodeCornerRadius })}
             />
-            {advanced && (
-              <>
+            <div className="motion-reveal" aria-hidden={!advanced}>
+              <div className="space-y-4 pt-1">
                 <ThickSlider
                   label="Node Padding X"
                   value={map.view.nodePaddingX}
@@ -617,8 +618,8 @@ export function InspectorPanel({
                   unit=" px"
                   onChange={(nodePaddingY) => onUpdateView({ nodePaddingY })}
                 />
-              </>
-            )}
+              </div>
+            </div>
 
             <div className="space-y-3 pt-2 border-t border-[var(--border-hairline)]">
               <PillToggle
@@ -653,11 +654,12 @@ export function InspectorPanel({
                     key={m.id}
                     type="button"
                     onClick={() => onApplyLayout(m.id)}
-                    className={`h-9 rounded-xl text-[12.5px] font-medium border transition-all cursor-pointer ${
+                    className={`squircle-control h-9 rounded-[10px] text-[12.5px] font-medium cursor-pointer ${
                       map.view.layoutMode === m.id
-                        ? 'bg-[#0A84FF] border-[#0A84FF] text-white'
-                        : 'bg-[var(--bg-input)] border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                        ? 'bg-[var(--accent)] text-white shadow-[0_2px_8px_rgba(0,111,238,0.28)]'
+                        : 'bg-[var(--bg-input)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                     }`}
+                    style={{ transition: 'color var(--ui-feedback), background-color var(--ui-feedback)' }}
                   >
                     {m.label}
                   </button>

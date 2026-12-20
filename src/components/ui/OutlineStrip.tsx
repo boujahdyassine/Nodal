@@ -45,7 +45,7 @@ export function OutlineStrip({ map, selectedNodeIds, onJumpToNode }: OutlineStri
   return (
     <div
       aria-label="Branch quick jump"
-      className="fixed bottom-[74px] left-1/2 -translate-x-1/2 z-30 max-w-[min(780px,calc(100vw-160px))] hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full glass-bar overflow-x-auto nodal-scroll"
+      className="fixed bottom-[70px] left-1/2 -translate-x-1/2 z-30 max-w-[min(780px,calc(100vw-160px))] hidden md:flex items-center gap-1 px-1.5 py-1.5 rounded-full glass-bar overflow-x-auto nodal-scroll"
     >
       {chips.map((chip) => {
         const selected = selectedNodeIds.includes(chip.id);
@@ -54,11 +54,12 @@ export function OutlineStrip({ map, selectedNodeIds, onJumpToNode }: OutlineStri
             key={chip.id}
             type="button"
             onClick={() => onJumpToNode(chip.id)}
-            className={`h-[26px] px-3 rounded-full flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+            className={`h-[26px] px-3 rounded-full flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
               selected || chip.collapsed
-                ? 'bg-gradient-to-b from-[#2A9BFF] to-[#0A84FF] text-white shadow-[0_2px_8px_rgba(10,132,255,0.3)]'
+                ? 'bg-[var(--accent)] text-white shadow-[0_2px_8px_rgba(0,111,238,0.28)]'
                 : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
             }`}
+            style={{ transition: 'color var(--ui-feedback), background-color var(--ui-feedback)' }}
           >
             <span className="truncate max-w-[120px]">{chip.label}</span>
             {chip.collapsed && chip.count > 0 && (

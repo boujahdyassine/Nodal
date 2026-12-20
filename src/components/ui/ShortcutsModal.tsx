@@ -51,7 +51,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/50 backdrop-blur-md"
+      className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/45 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard shortcuts"
@@ -59,7 +59,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-panel w-full max-w-[620px] rounded-[24px] overflow-hidden">
+      <div className="glass-panel squircle-panel motion-enter w-full max-w-[620px] rounded-[24px] overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-hairline)]">
           <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
             Keyboard Shortcuts

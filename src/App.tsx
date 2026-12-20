@@ -53,6 +53,7 @@ import { OutlineStrip } from './components/ui/OutlineStrip';
 import { SearchModal } from './components/ui/SearchModal';
 import { ShortcutsModal } from './components/ui/ShortcutsModal';
 import { TopBar } from './components/ui/TopBar';
+import { WindowControls } from './components/ui/WindowControls';
 import { DesignGalleryModal } from './components/widgets/DesignGalleryModal';
 
 const STORAGE_KEY = 'nodal_workspace_v1';
@@ -119,6 +120,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [windowControlsVisible, setWindowControlsVisible] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -998,6 +1000,12 @@ export default function App() {
         onExportPng={handleExportPng}
         onExportMarkdown={handleExportMarkdown}
         onImportFile={() => fileInputRef.current?.click()}
+        windowControlsVisible={windowControlsVisible}
+      />
+
+      <WindowControls
+        visible={windowControlsVisible}
+        onVisibilityChange={setWindowControlsVisible}
       />
 
       <LeftRail
@@ -1209,7 +1217,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="glass-bar pointer-events-none fixed top-[64px] left-1/2 -translate-x-1/2 z-[110] px-4 py-2 rounded-full text-[12px] font-medium text-[var(--text-primary)]"
+          className="glass-bar motion-enter pointer-events-none fixed top-[64px] left-1/2 -translate-x-1/2 z-[110] px-4 py-2 rounded-full text-[12px] font-medium text-[var(--text-primary)]"
         >
           {toast}
         </div>

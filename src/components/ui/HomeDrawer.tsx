@@ -29,7 +29,7 @@ export function HomeDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/50 backdrop-blur-md"
+      className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/45 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="Maps and templates"
@@ -37,26 +37,28 @@ export function HomeDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-panel w-full max-w-[660px] rounded-[24px] overflow-hidden">
+      <div className="glass-panel squircle-panel motion-enter w-full max-w-[660px] rounded-[24px] overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-hairline)]">
           <div>
             <h2 className="font-display text-[17px] font-semibold text-[var(--text-primary)]">
               Workspace
             </h2>
-            <p className="text-[12px] text-[var(--text-muted)]">
-              Saved locally in your browser · .mmap JSON compatible
+            <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
+              Saved locally · .mmap JSON compatible
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
+              data-recordly-btn=""
               onClick={() => {
                 onClose();
                 onImportFile();
               }}
-              className="h-9 px-3.5 rounded-full bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
+              className="h-[34px] px-3.5 rounded-full bg-[var(--bg-input)] text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
+              style={{ transition: 'background-color var(--ui-feedback)' }}
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.8} />
               <span>Import</span>
             </button>
             <IconButton size="sm" label="Close workspace" onClick={onClose} showTooltip={false} className="rounded-full">
@@ -75,12 +77,13 @@ export function HomeDrawer({
                   onCreateBlank();
                   onClose();
                 }}
-                className="p-4 rounded-2xl bg-[var(--bg-input)] border border-[var(--border-hairline)] hover:border-[var(--accent)]/50 hover:bg-[var(--accent-soft)] text-left space-y-2 transition-all cursor-pointer"
+                className="squircle-card p-4 rounded-[16px] bg-[var(--bg-input)] hover:bg-[var(--accent-soft)] text-left space-y-2.5 cursor-pointer group"
+                style={{ transition: 'background-color var(--ui-feedback)' }}
               >
-                <FilePlus2 className="w-5 h-5 text-[var(--accent)]" strokeWidth={1.7} />
+                <FilePlus2 className="w-5 h-5 text-[var(--accent)]" strokeWidth={1.75} />
                 <div>
                   <div className="text-[13px] font-semibold text-[var(--text-primary)]">Blank Canvas</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">Start with one centered node</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">Start with one centered node</div>
                 </div>
               </button>
               <button
@@ -89,12 +92,13 @@ export function HomeDrawer({
                   onCreateTemplate('mindmap');
                   onClose();
                 }}
-                className="p-4 rounded-2xl bg-[var(--bg-input)] border border-[var(--border-hairline)] hover:border-[var(--accent)]/50 hover:bg-[var(--accent-soft)] text-left space-y-2 transition-all cursor-pointer"
+                className="squircle-card p-4 rounded-[16px] bg-[var(--bg-input)] hover:bg-[var(--accent-soft)] text-left space-y-2.5 cursor-pointer group"
+                style={{ transition: 'background-color var(--ui-feedback)' }}
               >
-                <GitFork className="w-5 h-5 text-[#3CA89A]" strokeWidth={1.7} />
+                <GitFork className="w-5 h-5 text-[#2F9E8F]" strokeWidth={1.75} />
                 <div>
                   <div className="text-[13px] font-semibold text-[var(--text-primary)]">Hybrid Mind Map</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">Tree branches plus cross-links</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">Tree branches plus cross-links</div>
                 </div>
               </button>
               <button
@@ -103,12 +107,13 @@ export function HomeDrawer({
                   onCreateTemplate('shader');
                   onClose();
                 }}
-                className="p-4 rounded-2xl bg-[var(--bg-input)] border border-[var(--border-hairline)] hover:border-[var(--accent)]/50 hover:bg-[var(--accent-soft)] text-left space-y-2 transition-all cursor-pointer"
+                className="squircle-card p-4 rounded-[16px] bg-[var(--bg-input)] hover:bg-[var(--accent-soft)] text-left space-y-2.5 cursor-pointer group"
+                style={{ transition: 'background-color var(--ui-feedback)' }}
               >
-                <Network className="w-5 h-5 text-[#927BD0]" strokeWidth={1.7} />
+                <Network className="w-5 h-5 text-[#9353D3]" strokeWidth={1.75} />
                 <div>
                   <div className="text-[13px] font-semibold text-[var(--text-primary)]">Shader Node Graph</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">Free-form labeled wiring</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">Free-form labeled wiring</div>
                 </div>
               </button>
             </div>
@@ -124,11 +129,13 @@ export function HomeDrawer({
                 return (
                   <div
                     key={m.id}
-                    className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border transition-colors ${
+                    data-quiet-card=""
+                    className={`squircle-control flex items-center justify-between gap-3 px-4 py-3 rounded-[14px] ${
                       active
-                        ? 'bg-[var(--accent-soft)] border-[var(--accent)]/35'
-                        : 'bg-[var(--bg-input)] border-[var(--border-hairline)] hover:bg-[var(--bg-hover)]'
+                        ? 'bg-[var(--accent-soft)]'
+                        : 'bg-[var(--bg-input)] hover:bg-[var(--bg-hover)]'
                     }`}
+                    style={{ transition: 'background-color var(--ui-feedback)' }}
                   >
                     <button
                       type="button"
@@ -138,7 +145,7 @@ export function HomeDrawer({
                       }}
                       className="flex-1 text-left min-w-0 cursor-pointer"
                     >
-                      <div className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                         {m.metadata.title}
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono-nums">
@@ -146,15 +153,17 @@ export function HomeDrawer({
                       </div>
                     </button>
                     {maps.length > 1 && (
-                      <IconButton
-                        size="sm"
-                        danger
-                        showTooltip={false}
-                        label={`Delete ${m.metadata.title}`}
-                        onClick={() => onDeleteMap(m.id)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </IconButton>
+                      <span data-card-reveal="">
+                        <IconButton
+                          size="sm"
+                          danger
+                          showTooltip={false}
+                          label={`Delete ${m.metadata.title}`}
+                          onClick={() => onDeleteMap(m.id)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </IconButton>
+                      </span>
                     )}
                   </div>
                 );

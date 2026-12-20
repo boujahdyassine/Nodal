@@ -1,3 +1,4 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
   FileText,
@@ -54,118 +55,215 @@ export function LeftRail({
   onOpenHelp,
   onToggleTheme,
 }: LeftRailProps) {
+  const navRef = useRef<HTMLElement>(null);
+  const btnRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const activeKey = inspectorSection ? `sec:${inspectorSection}` : `tool:${toolMode}`;
+  const [pill, setPill] = useState<{ top: number; height: number; left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = btnRefs.current[activeKey];
+    const nav = navRef.current;
+    if (!el || !nav) {
+      setPill(null);
+      return;
+    }
+    const nRect = nav.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    setPill({
+      top: eRect.top - nRect.top,
+      left: eRect.left - nRect.left,
+      width: eRect.width,
+      height: eRect.height,
+    });
+  }, [activeKey]);
+
+  useEffect(() => {
+    const update = () => {
+      const el = btnRefs.current[activeKey];
+      const nav = navRef.current;
+      if (!el || !nav) return;
+      const nRect = nav.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      setPill({
+        top: eRect.top - nRect.top,
+        left: eRect.left - nRect.left,
+        width: eRect.width,
+        height: eRect.height,
+      });
+    };
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [activeKey]);
+
+  const setSlot = (key: string) => (el: HTMLDivElement | null) => {
+    btnRefs.current[key] = el;
+  };
+
   return (
     <div className="fixed left-3 top-1/2 -translate-y-1/2 z-40 flex items-center gap-2.5">
       <nav
+        ref={navRef}
         aria-label="Tools"
-        className="glass-bar w-[56px] py-2.5 px-2 rounded-[20px] flex flex-col items-center gap-1.5"
+        className="relative glass-bar squircle-bar w-[52px] py-2 px-2 rounded-[18px] flex flex-col items-center gap-1"
       >
-        <IconButton
-          label="Select (V)"
-          active={toolMode === 'select'}
-          tooltipSide="right"
-          onClick={() => onSelectTool('select')}
-        >
-          <MousePointer2 className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
-        <IconButton
-          label="Pan (H / Space)"
-          active={toolMode === 'pan'}
-          tooltipSide="right"
-          onClick={() => onSelectTool('pan')}
-        >
-          <Hand className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
-        <IconButton
-          label="Text / Edit Node (T)"
-          active={toolMode === 'text'}
-          tooltipSide="right"
-          onClick={() => onSelectTool('text')}
-        >
-          <Type className="w-[19px] h-[19px]" strokeWidth={1.7} />
-        </IconButton>
-        <IconButton
-          label="Add Node (A)"
-          active={toolMode === 'add'}
-          tooltipSide="right"
-          showTooltip={!(toolMode === 'add' && !inspectorSection)}
-          onClick={() => onSelectTool('add')}
-        >
-          <PlusSquare className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
-        <IconButton
-          label="Link Nodes (L)"
-          active={toolMode === 'link'}
-          tooltipSide="right"
-          onClick={() => onSelectTool('link')}
-        >
-          <Link2 className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
+        {/* Shared Recordly spring sliding active pill */}
+        {pill && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-0 rounded-[10px] bg-[var(--accent-soft)] z-0"
+            style={{
+              width: pill.width,
+              height: pill.height,
+              transform: `translate3d(${pill.left}px, ${pill.top}px, 0)`,
+              transition: 'transform var(--ui-spring), width var(--ui-spring), height var(--ui-spring)',
+            }}
+          />
+        )}
 
-        <div className="w-6 h-px bg-[var(--border-hairline)] my-1" />
+        <div ref={setSlot('tool:select')} className="relative z-10">
+          <IconButton
+            label="Select (V)"
+            active={!inspectorSection && toolMode === 'select'}
+            tooltipSide="right"
+            magnetic={false}
+            className={!inspectorSection && toolMode === 'select' ? '!bg-transparent' : ''}
+            onClick={() => onSelectTool('select')}
+          >
+            <MousePointer2 className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
+        <div ref={setSlot('tool:pan')} className="relative z-10">
+          <IconButton
+            label="Pan (H / Space)"
+            active={!inspectorSection && toolMode === 'pan'}
+            tooltipSide="right"
+            magnetic={false}
+            className={!inspectorSection && toolMode === 'pan' ? '!bg-transparent' : ''}
+            onClick={() => onSelectTool('pan')}
+          >
+            <Hand className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
+        <div ref={setSlot('tool:text')} className="relative z-10">
+          <IconButton
+            label="Text / Edit Node (T)"
+            active={!inspectorSection && toolMode === 'text'}
+            tooltipSide="right"
+            magnetic={false}
+            className={!inspectorSection && toolMode === 'text' ? '!bg-transparent' : ''}
+            onClick={() => onSelectTool('text')}
+          >
+            <Type className="w-[18px] h-[18px]" strokeWidth={1.75} />
+          </IconButton>
+        </div>
+        <div ref={setSlot('tool:add')} className="relative z-10">
+          <IconButton
+            label="Add Node (A)"
+            active={!inspectorSection && toolMode === 'add'}
+            tooltipSide="right"
+            magnetic={false}
+            className={!inspectorSection && toolMode === 'add' ? '!bg-transparent' : ''}
+            showTooltip={!(toolMode === 'add' && !inspectorSection)}
+            onClick={() => onSelectTool('add')}
+          >
+            <PlusSquare className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
+        <div ref={setSlot('tool:link')} className="relative z-10">
+          <IconButton
+            label="Link Nodes (L)"
+            active={!inspectorSection && toolMode === 'link'}
+            tooltipSide="right"
+            magnetic={false}
+            className={!inspectorSection && toolMode === 'link' ? '!bg-transparent' : ''}
+            onClick={() => onSelectTool('link')}
+          >
+            <Link2 className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
 
-        <IconButton
-          label="Layout"
-          active={inspectorSection === 'layout'}
-          tooltipSide="right"
-          onClick={() => onToggleInspector('layout')}
-        >
-          <GitFork className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
-        <IconButton
-          label="Style"
-          active={inspectorSection === 'style'}
-          tooltipSide="right"
-          onClick={() => onToggleInspector('style')}
-        >
-          <Palette className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
-        <IconButton
-          label="Search (Ctrl+F)"
-          tooltipSide="right"
-          onClick={onOpenSearch}
-        >
-          <Search className="w-[19px] h-[19px]" strokeWidth={1.6} />
-        </IconButton>
+        <div className="w-5 h-px bg-[var(--border-hairline)] my-1 relative z-10" />
 
-        <div className="w-6 h-px bg-[var(--border-hairline)] my-1" />
+        <div ref={setSlot('sec:layout')} className="relative z-10">
+          <IconButton
+            label="Layout"
+            active={inspectorSection === 'layout'}
+            tooltipSide="right"
+            magnetic={false}
+            className={inspectorSection === 'layout' ? '!bg-transparent' : ''}
+            onClick={() => onToggleInspector('layout')}
+          >
+            <GitFork className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
+        <div ref={setSlot('sec:style')} className="relative z-10">
+          <IconButton
+            label="Style"
+            active={inspectorSection === 'style'}
+            tooltipSide="right"
+            magnetic={false}
+            className={inspectorSection === 'style' ? '!bg-transparent' : ''}
+            onClick={() => onToggleInspector('style')}
+          >
+            <Palette className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
+        <div className="relative z-10">
+          <IconButton
+            label="Search (Ctrl+F)"
+            tooltipSide="right"
+            onClick={onOpenSearch}
+          >
+            <Search className="w-[18px] h-[18px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
 
-        <IconButton
-          label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-          tooltipSide="right"
-          onClick={onToggleTheme}
-        >
-          {theme === 'dark' ? (
-            <Sun className="w-[18px] h-[18px]" strokeWidth={1.6} />
-          ) : (
-            <Moon className="w-[18px] h-[18px]" strokeWidth={1.6} />
-          )}
-        </IconButton>
-        <IconButton
-          label="Settings"
-          active={inspectorSection === 'settings'}
-          tooltipSide="right"
-          onClick={() => onToggleInspector('settings')}
-        >
-          <Settings className="w-[18px] h-[18px]" strokeWidth={1.6} />
-        </IconButton>
-        <IconButton
-          label="Shortcuts (?)"
-          tooltipSide="right"
-          onClick={onOpenHelp}
-        >
-          <HelpCircle className="w-[18px] h-[18px]" strokeWidth={1.6} />
-        </IconButton>
+        <div className="w-5 h-px bg-[var(--border-hairline)] my-1 relative z-10" />
+
+        <div className="relative z-10">
+          <IconButton
+            label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            tooltipSide="right"
+            onClick={onToggleTheme}
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-[17px] h-[17px]" strokeWidth={1.65} />
+            ) : (
+              <Moon className="w-[17px] h-[17px]" strokeWidth={1.65} />
+            )}
+          </IconButton>
+        </div>
+        <div ref={setSlot('sec:settings')} className="relative z-10">
+          <IconButton
+            label="Settings"
+            active={inspectorSection === 'settings'}
+            tooltipSide="right"
+            magnetic={false}
+            className={inspectorSection === 'settings' ? '!bg-transparent' : ''}
+            onClick={() => onToggleInspector('settings')}
+          >
+            <Settings className="w-[17px] h-[17px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
+        <div className="relative z-10">
+          <IconButton
+            label="Shortcuts (?)"
+            tooltipSide="right"
+            onClick={onOpenHelp}
+          >
+            <HelpCircle className="w-[17px] h-[17px]" strokeWidth={1.65} />
+          </IconButton>
+        </div>
       </nav>
 
-      {/* Compact node-type picker appears cleanly when Add Node tool is active */}
+      {/* Compact Recordly node-type picker when Add Node tool is active */}
       {toolMode === 'add' && !inspectorSection && (
         <div
           role="radiogroup"
           aria-label="Node type"
-          className="glass-bar p-1.5 rounded-[16px] flex flex-col gap-1 min-w-[126px] animate-node-in"
+          className="glass-bar squircle-card motion-enter p-1.5 rounded-[16px] flex flex-col gap-0.5 min-w-[132px]"
         >
-          <div className="px-2 pt-1 pb-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
+          <div className="px-2 pt-1 pb-1 text-[11px] font-medium text-[var(--text-muted)]">
             Node Type
           </div>
           {NODE_KIND_OPTIONS.map((opt) => {
@@ -177,18 +275,19 @@ export function LeftRail({
                 role="radio"
                 aria-checked={active}
                 onClick={() => onSelectNewNodeKind(opt.id)}
-                className={`h-[30px] px-2.5 rounded-[10px] flex items-center gap-2 text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`h-[30px] px-2.5 rounded-[9px] flex items-center gap-2 text-[12px] font-medium whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
+                style={{ transition: 'color var(--ui-feedback), background-color var(--ui-feedback)' }}
               >
                 {opt.icon}
                 <span>{opt.label}</span>
               </button>
             );
           })}
-          <div className="px-2 pt-1 pb-0.5 text-[10px] text-[var(--text-muted)] border-t border-[var(--border-hairline)] mt-0.5">
+          <div className="px-2 pt-1.5 pb-0.5 text-[10.5px] text-[var(--text-muted)] border-t border-[var(--border-hairline)] mt-1">
             Click canvas to place
           </div>
         </div>

@@ -29,13 +29,13 @@ export function DesignGalleryModal({
   const [radius, setRadius] = useState(14);
   const [padding, setPadding] = useState(16);
   const [thickness, setThickness] = useState(1.75);
-  const [color, setColor] = useState<string | undefined>('#0A84FF');
+  const [color, setColor] = useState<string | undefined>('#006FEE');
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/55 backdrop-blur-md"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/45 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="Design Gallery"
@@ -43,7 +43,7 @@ export function DesignGalleryModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-panel w-full max-w-[760px] max-h-[86vh] flex flex-col rounded-[24px] overflow-hidden">
+      <div className="glass-panel squircle-panel motion-enter w-full max-w-[760px] max-h-[86vh] flex flex-col rounded-[24px] overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-hairline)]">
           <div>
             <h2 className="font-display text-[17px] font-semibold text-[var(--text-primary)]">
@@ -153,7 +153,7 @@ export function DesignGalleryModal({
               {Object.values(PALETTES).map((p) => (
                 <div
                   key={p.id}
-                  className="p-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-hairline)] space-y-2"
+                  className="squircle-control p-2.5 rounded-[12px] bg-[var(--bg-input)] space-y-2"
                 >
                   <div className="flex gap-1">
                     {p.preview.map((hex) => (
